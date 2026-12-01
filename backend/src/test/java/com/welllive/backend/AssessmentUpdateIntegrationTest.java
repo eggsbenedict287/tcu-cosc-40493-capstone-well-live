@@ -1,5 +1,6 @@
 package com.welllive.backend;
 
+import com.welllive.backend.assessment.AssessmentDefinition;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.welllive.backend.repository.AssessmentRepository;
 import com.welllive.backend.repository.MemberRepository;
@@ -151,7 +152,7 @@ class AssessmentUpdateIntegrationTest {
         ready.countDown();
         start.await();
         try {
-            service.update(memberId, new AssessmentUpdate(1, UUID.randomUUID(), 0L,
+            service.update(memberId, new AssessmentUpdate(AssessmentDefinition.VERSION, UUID.randomUUID(), 0L,
                     Map.of("sleep_problems", new AssessmentAnswer(status, null, null, null)), Map.of(), false));
             return "saved";
         } catch (ApiException exception) {
@@ -160,13 +161,13 @@ class AssessmentUpdateIntegrationTest {
     }
 
     private String update(UUID updateId, long revision, Map<String, ?> answers, boolean confirm) throws Exception {
-        return mapper.writeValueAsString(Map.of("formVersion", 1, "updateId", updateId,
+        return mapper.writeValueAsString(Map.of("formVersion", AssessmentDefinition.VERSION, "updateId", updateId,
                 "expectedRevision", revision, "answers", answers, "confirmClearAll", confirm));
     }
 
     private String complete(MockHttpSession session) throws Exception {
         var result = mvc.perform(csrf(post("/api/assessment"), session).contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("formVersion", 1, "submissionId", UUID.randomUUID(),
+                .content(mapper.writeValueAsString(Map.of("formVersion", AssessmentDefinition.VERSION, "submissionId", UUID.randomUUID(),
                         "answers", Map.of("sleep_problems", Map.of("status", "CONCERN"),
                                 "skin_or_nail_changes", Map.of("status", "CONCERN", "followUpText", "Private detail"))))))
                 .andExpect(status().isCreated()).andReturn();
