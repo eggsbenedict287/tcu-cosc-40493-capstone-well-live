@@ -1,5 +1,6 @@
 package com.welllive.backend;
 
+import com.welllive.backend.assessment.AssessmentDefinition;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.welllive.backend.repository.AssessmentRepository;
 import com.welllive.backend.repository.MemberRepository;
@@ -151,7 +152,7 @@ class AssessmentUpdateIntegrationTest {
         ready.countDown();
         start.await();
         try {
-            service.update(memberId, new AssessmentUpdate(1, UUID.randomUUID(), 0L,
+            service.update(memberId, new AssessmentUpdate(AssessmentDefinition.VERSION, UUID.randomUUID(), 0L,
                     Map.of("sleep_problems", new AssessmentAnswer(status, null, null, null)), Map.of(), false));
             return "saved";
         } catch (ApiException exception) {

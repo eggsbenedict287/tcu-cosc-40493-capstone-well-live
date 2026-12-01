@@ -1,5 +1,6 @@
 package com.welllive.backend;
 
+import com.welllive.backend.assessment.AssessmentDefinition;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.welllive.backend.repository.AssessmentRepository;
 import com.welllive.backend.repository.MemberRepository;
@@ -74,7 +75,7 @@ class RestorationIntegrationTest {
     @Test void readsOnlyTheSignedInMembersSavedAnswersAfterANewLogin() throws Exception {
         MockHttpSession owner = register("owner@example.test", "Owner", "Member");
         mvc.perform(csrf(post("/api/assessment"), owner).contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("formVersion", 1, "submissionId", UUID.randomUUID(),
+                .content(mapper.writeValueAsString(Map.of("formVersion", AssessmentDefinition.VERSION, "submissionId", UUID.randomUUID(),
                         "answers", Map.of("sleep_problems", Map.of("status", "CONCERN"))))))
                 .andExpect(status().isCreated());
         mvc.perform(csrf(post("/api/auth/logout"), owner)).andExpect(status().isOk());
@@ -85,7 +86,7 @@ class RestorationIntegrationTest {
         mvc.perform(get("/api/assessment").session(newSession))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$.formVersion").value(1))
+                .andExpect(jsonPath("$.formVersion").value(AssessmentDefinition.VERSION))
                 .andExpect(jsonPath("$.completedAt").isNotEmpty())
                 .andExpect(jsonPath("$.answers.sleep_problems.status").value("CONCERN"))
                 .andExpect(jsonPath("$.answers.diet_and_nutrition.status").value("SKIPPED"));
