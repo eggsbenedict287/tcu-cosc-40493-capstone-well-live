@@ -102,7 +102,7 @@ class RestorationIntegrationTest {
     @Test void anAllSkippedAssessmentIsRestoredAsCompleted() throws Exception {
         MockHttpSession session = register("skipped@example.test", "Skip", "Member");
         mvc.perform(csrf(post("/api/assessment"), session).contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("formVersion", 1, "submissionId", UUID.randomUUID(),
+                .content(mapper.writeValueAsString(Map.of("formVersion", AssessmentDefinition.VERSION, "submissionId", UUID.randomUUID(),
                         "answers", Map.of())))).andExpect(status().isCreated());
         mvc.perform(get("/api/assessment").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.completedAt").isNotEmpty())
