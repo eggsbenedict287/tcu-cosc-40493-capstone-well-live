@@ -3,11 +3,13 @@
 **Project:** Well Live  
 **Team:** Team 07  
 **Area:** ACC  
-**Status:** Draft for teammate review; a proving-slice implementation exists, but approval blockers remain.
+**Status:** Draft for teammate review; a proving-slice implementation exists, but approval blockers remain. The sections for `UC-ACC-create-account`, `UC-ACC-sign-in` and `UC-ACC-update-assessment` were added on 2026-12-05 as an as-built record, drafted from existing code rather than before it, and have not been reviewed.
 
-> **Realizes:** `UC-ACC-complete-assessment`
+> **Realizes:** `UC-ACC-complete-assessment`, `UC-ACC-create-account`,
+> `UC-ACC-sign-in`, `UC-ACC-update-assessment`
 >
-> **Depends on:** `BR-no-mandatory-health-disclosure`,
+> **Depends on:** `BR-account-required`,
+> `BR-no-mandatory-health-disclosure`,
 > `BR-health-data-protection`, `BR-non-diagnostic`,
 > `BR-not-medical-device`, `BR-five-pillars`, and
 > `SEC-protected-data`.
@@ -22,6 +24,8 @@
 > the owner when creating `design-health-assessment`. The current
 > implementation is in [`backend/`](../../backend/); reconcile this
 > design and the requirements against that code before approval.
+> The sections added for create-account, sign-in and update-assessment
+> describe the code at `45a8401` on branch `will3`.
 
 ## Overview
 
@@ -34,28 +38,62 @@ section headings and item wording. The response semantics, collection
 policy and exact disclosure text still require review against the cited
 use case before the design is approved.
 
-The backend handles assessment completion only; skip/leave behavior remains
-on the frontend and creates no row. It does not implement personalization,
-assessment updates or questionnaire administration.
+The same API creates accounts and signs members in with an HTTP-only session
+cookie and a CSRF token, and lets a member read and replace their saved
+assessment. The Ionic client in [`frontend-ionic/`](../../frontend-ionic/)
+provides the sign-in and account screens, the questionnaire, the saved
+assessment view and the edit flow. Skip and leave behavior stays on the
+frontend and creates no row. The area does not implement display identity,
+account deletion, personalization settings or questionnaire administration.
 
 ## Components & classes
 
-The backend paths below are implemented. The frontend remains a separate
-client; its current branch is not part of this source tree.
+The backend and frontend paths below are implemented.
 
 ```mermaid
 classDiagram
-    class AssessmentPage {
-        +showSection()
-        +showSummary()
-        +confirm()
+    class Home {
+        <<frontend page>>
+        +handleAuthentication()
+        +restoreMember()
+        +submit()
+    }
+    class AuthPanel {
+        <<frontend>>
+        +onSubmit(values)
+    }
+    class SavedAssessmentView {
+        <<frontend>>
+        +onEdit()
+    }
+    class AuthController {
+        +csrf()
+        +register()
+        +login()
+        +currentMember()
+        +logout()
+    }
+    class AuthService {
+        +register()
+        +currentMember()
+    }
+    class MemberUserDetailsService {
+        +loadUserByUsername()
+    }
+    class MemberRepository {
+        +findByEmailIgnoreCase()
+        +findByIdForUpdate()
     }
     class AssessmentController {
+        +saved()
+        +update()
         +form()
         +validateSection()
         +complete()
     }
     class AssessmentService {
+        +findCompleted()
+        +update()
         +validateSection()
         +complete()
     }
@@ -67,10 +105,18 @@ classDiagram
         +version()
         +sections()
     }
-    AssessmentPage --> AssessmentController
+    Home --> AuthPanel
+    Home --> SavedAssessmentView
+    Home --> AuthController
+    Home --> AssessmentController
+    AuthController --> AuthService
+    AuthController --> MemberUserDetailsService
+    AuthService --> MemberRepository
+    MemberUserDetailsService --> MemberRepository
     AssessmentController --> AssessmentService
     AssessmentService --> AssessmentDefinition
     AssessmentService --> AssessmentRepository
+    AssessmentService --> MemberRepository
 ```
 
 | Path | Status | Responsibility |
@@ -81,6 +127,14 @@ classDiagram
 | `backend/src/main/java/com/welllive/backend/assessment/AssessmentDefinition.java` | Implemented | Fixed version 1 questionnaire and stable question IDs |
 | `backend/src/main/java/com/welllive/backend/auth/` | Implemented | Member registration, session authentication and current-member identity |
 | `backend/src/main/java/com/welllive/backend/security/AssessmentAnswerProtector.java` | Implemented | AES-GCM answer encryption using a key configured outside the database |
+| `backend/src/main/java/com/welllive/backend/config/SecurityConfig.java` | Implemented | Public routes, CSRF cookie, CORS, BCrypt, session-ID rotation and the `401`/`403` error bodies |
+| `backend/src/main/java/com/welllive/backend/error/ApiExceptionHandler.java` | Implemented | Safe error responses, including `503` for database and sign-in service failures |
+| `frontend-ionic/src/pages/Home.tsx` | Implemented | Sign-in and registration handling, restoring the member, the questionnaire, review, submit, edit and the dashboard |
+| `frontend-ionic/src/components/AuthPanel.tsx` | Implemented | Sign-in and create-account form |
+| `frontend-ionic/src/components/SavedAssessmentView.tsx` | Implemented | Read-only view of saved answers with "Edit answers" |
+| `frontend-ionic/src/components/MemberSidebar.tsx` | Implemented | Dashboard navigation and sign-out |
+| `frontend-ionic/src/memberHome.ts` | Implemented | Chooses the saved assessment or a fresh questionnaire after sign-in |
+| `frontend-ionic/src/api.ts` | Implemented | API client: CSRF header, session cookie, and every call above |
 
 ## Sequence
 
@@ -144,6 +198,148 @@ sequenceDiagram
 If the save response is lost, the member can retry using the same
 submission ID. This recovery behavior must be added to the use case.
 
+### UC-ACC-create-account
+
+As-built. A step marked **not built** has no code.
+
+```mermaid
+sequenceDiagram
+    actor V as Visitor
+    participant UI as Frontend (Home, AuthPanel)
+    participant API as Backend API
+    participant DB as Database
+
+    V->>UI: Create an account (1)
+    UI-->>V: First name, last name, email, password, age-eligibility and terms/disclaimer checkboxes (2)
+    alt Visitor switches to sign-in (3b)
+        UI->>UI: Discard entered values; nothing sent
+    else Visitor submits (3)
+        alt Age eligibility or terms not confirmed (3a)
+            UI-->>V: Explains both are required; nothing sent
+        else
+            UI->>API: GET /api/auth/csrf
+            UI->>API: POST /api/auth/register
+            API->>API: Validate fields (4)
+            alt Invalid fields (4a)
+                API-->>UI: 422 VALIDATION_FAILED with field errors
+                UI-->>V: Errors shown; entered fields kept
+            else Email already registered (5a)
+                API->>DB: Check email, ignoring case (5)
+                API-->>UI: 409 ACCOUNT_UNAVAILABLE, generic message
+                UI-->>V: Error; "Sign in instead" stays available
+            else Database unavailable (6a)
+                API-->>UI: 503 SERVICE_UNAVAILABLE; no account kept
+            else Created (6)
+                API->>DB: Insert member with BCrypt hash and confirmation timestamps
+                API->>API: Authenticate, rotate session ID, store session
+                API-->>UI: 201 member ID, email, names
+                UI->>API: GET /api/assessment
+                API-->>UI: 204, no assessment
+                UI->>API: GET /api/assessment/form
+                UI-->>V: Questionnaire begins (7a, without the choice in step 7)
+            end
+        end
+    end
+```
+
+Step 7 (offer to start or skip the assessment) and step 8 (skip to the feed)
+are **not built**: the questionnaire opens directly. POST-2 (default display
+identity) is **not built**; `UC-ACC-set-display-identity` does not exist yet.
+Extension \*a waits on `FEAT-subscriptions`.
+
+### UC-ACC-sign-in
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant UI as Frontend (Home, AuthPanel)
+    participant API as Backend API
+    participant DB as Database
+
+    M->>UI: Sign in (1)
+    UI-->>M: Email and password (2)
+    M->>UI: Submit (3)
+    UI->>API: GET /api/auth/csrf
+    UI->>API: POST /api/auth/login
+    API->>DB: Find member by email, ignoring case; check BCrypt hash (4)
+    alt No match (4a)
+        API-->>UI: 401 INVALID_CREDENTIALS, "Email or password is incorrect."
+        UI-->>M: Generic error; back to step 2
+    else Authentication service failure (4d)
+        API-->>UI: 503 SIGN_IN_UNAVAILABLE
+    else Verified
+        API->>API: Rotate session ID, store session (5)
+        API-->>UI: 200 member ID, email, names
+        UI->>API: GET /api/assessment
+        alt 200, saved assessment
+            UI-->>M: Dashboard with the article library (5)
+        else 204, none saved
+            UI-->>M: Questionnaire instead of the feed
+        else Error
+            UI-->>M: Retry option; saved answers unchanged
+        end
+    end
+```
+
+Extensions 4b (throttling or lockout), 4c (pending deletion) and 2a (password
+reset) are **not built**. Three interactions have no use case step: restoring
+the session on page load (`GET /api/auth/me`), signing out
+(`POST /api/auth/logout`), and the read-only profile view on the dashboard.
+They are listed under "Open questions & risks".
+
+### UC-ACC-update-assessment
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant UI as Frontend (Home, SavedAssessmentView)
+    participant API as Backend API
+    participant DB as Database
+
+    M->>UI: Health assessment, or View my assessment (1)
+    UI->>API: GET /api/assessment
+    API->>DB: Read and decrypt the member's assessment
+    API-->>UI: 200 answers, follow-ups, completedAt, updatedAt, revision
+    UI-->>M: Saved answers by section (2)
+    M->>UI: Edit answers; change, add or clear, section by section (3)
+    loop Each section
+        UI->>API: POST /api/assessment/section-validations (4)
+        API-->>UI: Valid, or 422 with field errors (4a)
+    end
+    alt Member cancels (3b)
+        UI->>UI: Restore the saved snapshot; nothing sent
+    else Member reviews and saves
+        opt Every answer cleared (3a)
+            UI-->>M: Confirmation checkbox required before saving (3a1)
+        end
+        UI->>API: PUT /api/assessment (form version, update ID, expected revision, answers, confirmClearAll) (3)
+        API->>DB: Lock member row; read assessment
+        alt Revision changed in another session
+            API-->>UI: 409 ASSESSMENT_CHANGED
+        else Clearing all without confirmation
+            API-->>UI: 422 CLEAR_CONFIRMATION_REQUIRED
+        else Same update ID, same answers (retry)
+            API-->>UI: 200 the already-saved result
+        else Same update ID, different answers
+            API-->>UI: 409 UPDATE_ID_REUSED
+        else Save
+            API->>API: Validate and normalize (4)
+            API->>DB: Replace the encrypted answers; revision + 1; updatedAt (5)
+            API-->>UI: 200 saved assessment
+            UI-->>M: "Your assessment changes were saved." (5)
+        end
+    end
+    opt Saving fails (5a)
+        UI-->>M: Error; edits kept on screen for retry
+    end
+```
+
+On extension 3a2 the stored answer document is replaced by one in which every
+item is Skipped. The previous values are no longer stored, but the assessment
+row, its completion time and its revision remain. The use case says the
+answers are deleted; whether this counts is listed under "Open questions &
+risks".
+
 ## API contract
 
 The authenticated member comes from the session, never from a
@@ -158,6 +354,16 @@ section 8.2.
 | `GET /api/assessment/form` | Signed-in member | None | `200`: version and sections with stable item IDs, wording, input metadata and follow-up associations | `401` unauthenticated; `403` unauthorized; `503` dependency unavailable |
 | `POST /api/assessment/section-validations` | Signed-in member | Form version, section ID and pending answers | `200`: valid; nothing persisted | `400` malformed request; `401`; `403`; `409 FORM_CHANGED`; `422 VALIDATION_FAILED` |
 | `POST /api/assessment` | Signed-in member completing their own assessment | Form version, submission ID and confirmed answers | `201`: original completion timestamp, including a successful retry of the same submission | `400`; `401`; `403`; `409 ASSESSMENT_EXISTS`; `409 SUBMISSION_ID_REUSED`; `409 FORM_CHANGED`; `422`; `503` confirmed save failure |
+| `GET /api/auth/csrf` | Anyone; reads and writes no member data | None | `200`: the CSRF header name; sets the readable `XSRF-TOKEN` cookie | None specific |
+| `POST /api/auth/register` (`UC-ACC-create-account`) | A visitor | First name, last name, email, password, age-eligibility confirmation, terms and disclaimer acceptance | `201`: member ID, email, first and last name; session started | 4a: `422 VALIDATION_FAILED` with field errors. 5a: `409 ACCOUNT_UNAVAILABLE`, generic message. 6a: `503 SERVICE_UNAVAILABLE`. Missing CSRF token: `403` |
+| `POST /api/auth/login` (`UC-ACC-sign-in`) | A member | Email and password | `200`: member ID, email, first and last name; session ID rotated | 4a: `401 INVALID_CREDENTIALS`, "Email or password is incorrect." 4d: `503 SIGN_IN_UNAVAILABLE`. Malformed body: `422` or `400`. Missing CSRF token: `403` |
+| `GET /api/auth/me` (no use case step) | Signed-in member | None | `200`: member ID, email, first and last name | `401 UNAUTHENTICATED` |
+| `POST /api/auth/logout` (no use case step) | Signed-in member | None | `200`; session invalidated | `401`; missing CSRF token: `403` |
+| `GET /api/assessment` (`UC-ACC-update-assessment` steps 1–2) | Signed-in member, for their own assessment only; the member comes from the session | None | `200`: form version, completedAt, updatedAt, revision, answers, section follow-ups, sent with `Cache-Control: no-store`. `204`: no saved assessment | `401` |
+| `PUT /api/assessment` (`UC-ACC-update-assessment` steps 3–5) | Signed-in member, for their own assessment only | Form version, update ID, expected revision, answers, section follow-ups, `confirmClearAll` | `200`: the saved assessment as for `GET`, with the new revision and updatedAt | 4a: `422 VALIDATION_FAILED`. 3a without confirmation: `422 CLEAR_CONFIRMATION_REQUIRED`. Edited elsewhere since loading: `409 ASSESSMENT_CHANGED`. Same update ID with different answers: `409 UPDATE_ID_REUSED`. No saved assessment: `404 ASSESSMENT_NOT_FOUND`. Other form version: `409 FORM_CHANGED`. 5a: `503` |
+
+When `app.assessment.enabled` is false (the default under the `prod`
+profile), every `/api/assessment` route returns `503 ASSESSMENT_UNAVAILABLE`.
 
 Unexpected server failures return a user-safe `500` response without
 stack traces or answer values.
@@ -172,7 +378,8 @@ unanswered items exactly as the confirmation summary does.
 Validation rules belong in the use case's Associated Information.
 The API enforces those rules on the server, including on final save.
 
-The fixed questionnaire version is `1`. Reject any other submitted
+The fixed questionnaire version is `2` (`AssessmentDefinition.VERSION`;
+this design originally named version `1`). Reject any other submitted
 version without saving. Retain pending answers and explain that the
 form must be reloaded; do not silently discard them.
 
@@ -211,6 +418,70 @@ database-managed editing, an editor or administration workflow, because
 those capabilities are outside this use case. Stable IDs are assigned once
 and never generated dynamically from display wording.
 
+The decisions below were added with the as-built sections. Each is taken from
+the code, its comments, its tests or `backend/README.md`. Where none of those
+records the reason or the rejected alternative, the entry says so for the
+team to supply.
+
+**Keep the sign-in session on the server.** Sign-in uses an HTTP-only
+session cookie and a CSRF token, following `KD-backend-stack`. The session ID
+is changed when the member signs in or registers, so a session ID set before
+sign-in cannot be reused afterwards. Rejected: keeping the session ID from
+before sign-in.
+
+**Answer a duplicate email with a generic conflict.** Registration with a
+registered email returns `409 ACCOUNT_UNAVAILABLE`, "The account could not be
+created with those details.", and never says the email exists. This is an
+interim answer to the open account-enumeration policy in
+`UC-ACC-create-account` extension 5a. The different status code still shows
+that registration failed, so it does not settle that policy.
+
+**Cap passwords at the BCrypt input limit and set no strength policy.**
+Passwords over 72 UTF-8 bytes are refused; nothing else is enforced. The use
+case leaves the strength policy to the team, and `backend/README.md` says the
+slice deliberately does not invent one.
+
+**Store emails in lower case.** Registration trims the email and stores it
+in lower case, and sign-in looks it up ignoring case, so one address cannot
+hold two accounts. The rejected alternative is not recorded.
+
+**Require names at registration but allow empty names in the database.**
+First and last name are required and limited to 100 characters each when
+registering. The columns allow nulls so that accounts created before the
+names were collected can still sign in (`RestorationIntegrationTest`). The
+use case does not list either field; see "Open questions & risks".
+
+**Reject an edit made against an older copy of the assessment.** Each update
+sends the revision it was loaded from. If another session saved first, the
+API returns `409 ASSESSMENT_CHANGED` and the member reloads. Rejected: the
+last save wins, which would silently overwrite answers saved in another
+session (`AssessmentUpdateIntegrationTest`, "simultaneous edits cannot
+silently overwrite each other"). Architecture §8.2, Persistence and
+concurrency, currently says no version checks are prescribed; see "Changes
+to the architecture-of-record".
+
+**Use an update ID for retry reconciliation.** This follows the submission
+ID decision above: a retry with the same update ID and the same answers
+returns the saved result, and the same ID with different answers returns
+`409 UPDATE_ID_REUSED`.
+
+**Replace the encrypted answers on update and keep no history.** The
+`UC-ACC-update-assessment` Associated Information says earlier versions are
+not kept. Rejected: storing previous versions.
+
+**Require the clear-all confirmation on the server too.** The frontend
+disables saving until the member ticks the confirmation, and the API refuses
+an update that removes every disclosed answer without `confirmClearAll`.
+Rejected: a browser-only check, which architecture §8.2, Validation and
+authorization, says is not authoritative.
+
+**Choose the first screen from the saved assessment.** After sign-in,
+registration or a page reload, the frontend calls `GET /api/assessment`: a
+saved assessment opens the dashboard, none opens the questionnaire, and a
+failure offers a retry rather than a blank questionnaire. The rejected
+alternative is not recorded. This choice is why a member who has not
+finished the assessment never reaches the feed.
+
 ## Data model
 
 Add one Assessment associated with one Member:
@@ -235,6 +506,21 @@ in the database.
 No personalization setting is created or changed by this slice.
 Any conflicting completion postcondition must be corrected in the
 requirements PR.
+
+The as-built account and update sections add these changes:
+
+- **Member** (`V1__create_members_and_assessments.sql`): unique email,
+  password hash, age-eligibility confirmation time, terms acceptance time,
+  accepted terms version (from `TERMS_VERSION`, default `v1`) and creation
+  time.
+- **Member names** (`V2__add_member_names.sql`): nullable first and last
+  name, required by the API for new registrations.
+- **Assessment update metadata** (`V3__assessment_updates.sql`): last-updated
+  time, a revision number starting at 0 and incremented on every update, and
+  the last update ID. Existing rows get their completion time as their
+  last-updated time.
+
+No display-identity or deletion state exists yet.
 
 ## Reuse & cross-cutting
 
@@ -279,6 +565,38 @@ and authentication facilities rather than custom cryptography.
 | Protection | Integration and unit | Stored answers are encrypted, cryptographically bound to their member, and operational logs and errors omit answer values |
 | Follow-up removal | UI and integration | Changing Concern to No concern or Skipped removes associated follow-up from the submitted answers |
 
+The rows below were added with the as-built sections. Each names the existing
+test that covers it, or says **No test**. Backend tests are in
+`backend/src/test/java/com/welllive/backend/`; frontend tests are in
+`frontend-ionic/src/`. All 21 backend and 45 frontend tests passed on
+2026-12-05.
+
+| Use case, flow | Level | Asserts |
+|---|---|---|
+| UC-ACC-create-account main | Integration and UI | Names are trimmed, stored and returned after a new sign-in. Covered by: `RestorationIntegrationTest` "name is trimmed persisted and returned after a new login"; `api.test.ts` "registration sends first and last name trimmed with the existing agreements"; `AuthPanel.test.tsx` "registration submits the current fields and existing agreements" |
+| UC-ACC-create-account, CSRF | Integration | Registration without the CSRF cookie and header is refused. Covered by: `AssessmentApiIntegrationTest` "browser session bootstrap requires and accepts CSRF cookie and header" |
+| UC-ACC-create-account 3a | Integration and UI | Unconfirmed age eligibility or terms create no account. **No test** |
+| UC-ACC-create-account 3b | UI | Switching to sign-in discards entered values. Covered by: `AuthPanel.test.tsx` "typed sign-in credentials never carry over to registration or back" and "names and agreement selections reset when leaving registration"; `Home.test.tsx` "switching authentication screens discards credentials in both directions" |
+| UC-ACC-create-account 4a | Integration and UI | Blank or over-long names create no account; errors appear in the form with fields kept. Covered by: `RestorationIntegrationTest` "names are required and blank or long names do not create accounts"; `AuthPanel.test.tsx` "API errors are shown within the form and retain the current fields for correction". Email and password validation: **No test** |
+| UC-ACC-create-account 5a | Integration | A registered email, in any letter case, returns the generic conflict and creates nothing. **No test** |
+| UC-ACC-create-account 6a | Integration | A database failure keeps no account and returns `503`. **No test** |
+| UC-ACC-create-account 7, 8 | — | Not built |
+| UC-ACC-sign-in main | Integration and UI | A new sign-in reads only that member's saved answers; the frontend sends the CSRF cookie and header. Covered by: `RestorationIntegrationTest` "reads only the signed-in member's saved answers after a new login"; `api.test.ts` "signs in using the backend CSRF cookie and header contract" |
+| UC-ACC-sign-in, accounts without names | Integration | Accounts created before names were collected can still sign in. Covered by: `RestorationIntegrationTest` "accounts created before names were collected can still sign in" |
+| UC-ACC-sign-in 4a | Integration and UI | Wrong email or password returns the generic `401` message. Frontend display covered by `AuthPanel.test.tsx` "API errors are shown within the form and retain the current fields for correction". Backend response: **No test** |
+| UC-ACC-sign-in 4d | Integration | An authentication service failure returns `503 SIGN_IN_UNAVAILABLE`. **No test** |
+| UC-ACC-sign-in 4b, 4c, 2a | — | Not built |
+| Session restore (no use case step) | UI | A reload restores the member and saved answers; a failed restore offers retry and never shows a new questionnaire. Covered by: `Home.test.tsx` "refresh restores saved answers and name directly to the article home" and "failed restoration offers retry and never displays a new questionnaire"; `memberHome.test.ts` (three tests) |
+| Sign-out (no use case step) | UI | Sign-out succeeds on an empty response and shows an empty sign-in form. Covered by: `api.test.ts` "signs out successfully when the backend returns an empty response"; `Home.test.tsx` "signing out remounts an empty sign-in form" |
+| UC-ACC-update-assessment steps 1–2 | Integration and UI | Only the member's own answers are returned, uncached; `204` when none; an all-skipped assessment still counts as completed; skipped and select answers display correctly. Covered by: `RestorationIntegrationTest` "reads only the signed-in member's saved answers after a new login" and "an all-skipped assessment is restored as completed"; `api.test.ts` "saved assessment retrieval is owner-session based and bypasses browser caching" and "204 means no completed assessment"; `assessmentDisplay.test.ts`; `Home.test.tsx` "profile and saved answers are accessible from the named sidebar" |
+| UC-ACC-update-assessment main | Integration and UI | An update replaces answers, advances the revision and updatedAt, and an equivalent retry returns the same result; the feed changes only after a successful save. Covered by: `AssessmentUpdateIntegrationTest` "updates answers and metadata and reconciles an equivalent retry"; `api.test.ts` "assessment edits use PUT with CSRF, revision and retry identifier but no member ID"; `Home.test.tsx` "saving an edit updates recommendations only after the successful response" |
+| UC-ACC-update-assessment 3a | Integration and UI | Clearing everything needs explicit confirmation and removes the old values. Covered by: `AssessmentUpdateIntegrationTest` "clearing all answers requires confirmation and removes old values"; `Home.test.tsx` "clearing all answers requires explicit confirmation before saving" |
+| UC-ACC-update-assessment 3b | UI | Cancel discards draft answers and leaves the saved feed unchanged. Covered by: `Home.test.tsx` "cancel discards draft answers and leaves the saved feed unchanged" |
+| UC-ACC-update-assessment 4a | Integration | Invalid updates leave the previous encrypted record unchanged. Covered by: `AssessmentUpdateIntegrationTest` "invalid updates preserve the previous encrypted record" |
+| UC-ACC-update-assessment 5a | UI | A failed save keeps the edits for retry. Covered by: `Home.test.tsx` "failed saves retain edits for retry while Cancel returns to the previous snapshot". A backend test that a database failure leaves the saved answers unchanged: **No test** |
+| UC-ACC-update-assessment, stale or concurrent edits | Integration | An edit against an old revision, a reused update ID, or two simultaneous edits cannot overwrite newer answers. Covered by: `AssessmentUpdateIntegrationTest` "stale edits and reused identifiers cannot overwrite newer answers" and "simultaneous edits cannot silently overwrite each other" |
+| UC-ACC-update-assessment, authorization | Integration | Updates need a session, a CSRF token and an assessment owned by that session. Covered by: `AssessmentUpdateIntegrationTest` "update requires authentication CSRF and an assessment owned by the session" |
+
 The automated API tests are in
 `backend/src/test/java/com/welllive/backend/AssessmentApiIntegrationTest.java`.
 The answer-protection unit test is in
@@ -299,6 +617,14 @@ The selected stack and rejected alternative are recorded as
 implementation uses the repository-root `backend/` source tree, Spring
 Security sessions, AES-GCM encryption and UTC `Clock`.
 
+**Needed, not yet made.** The update flow rejects edits made against an older
+revision. [Architecture §8.2](architectural-design.md#82-other-concepts),
+Persistence and concurrency, says the requirements choose no concurrent-edit
+strategy and that the architecture "does not prescribe version checks".
+Either that paragraph changes to record the revision check, or the check
+comes out of the code. The architecture-of-record was not edited with this
+as-built record.
+
 ## Open questions & risks
 
 | Question or risk | Owner | Effect |
@@ -309,6 +635,14 @@ Security sessions, AES-GCM encryption and UTC `Clock`.
 | Existing member terminology versus subscriptions | Team | Resolve authorization terminology without inventing an MVP subscription gate |
 | Requirements still describe placeholder questions and universal Other | Pair | Must align use case, rules and associated information before approval |
 | Response semantics and stable-ID mapping | Pair and Sarah | Version 1 maps every questionnaire item; confirm the mappings and answer choices before freezing the client contract |
+| Registration requires first and last name, but the `UC-ACC-create-account` Associated Information does not list them | Team | The use case needs the fields and their rules, or the code drops them |
+| No skip choice after registration (`UC-ACC-create-account` steps 7–8, `UC-ACC-complete-assessment` extension 3a); a member without a saved assessment never reaches the feed | Team | A required path is missing in the frontend |
+| Clearing all answers keeps the assessment row, completion time and revision, with every answer Skipped; `UC-ACC-update-assessment` extension 3a2 says the stored answers are deleted | Team | Decide whether this meets the use case or the row must be deleted |
+| Revision checks on update are not recorded in the use case or the architecture (see "Changes to the architecture-of-record") | Team | The use case and §8.2 need the rule, or the code drops it |
+| Session restore on page load, sign-out and the read-only profile view have no use case step | Team | Either a use case gains the steps, or they are recorded as scope beyond the use cases |
+| Sign-in throttling or lockout (4b), pending deletion (4c) and password reset (2a) are not built; architecture §8.1 says throttling blocks production sign-in | Team | Required before real member use |
+| Password strength policy and the account-enumeration policy for 5a are still open | Team | The interim behavior may change |
+| Default display identity (`UC-ACC-create-account` POST-2) is not set | Team | Waits on `UC-ACC-set-display-identity` |
 
 Use fictitious assessment answers for development and demonstration
 while client collection and response questions remain unresolved.
@@ -344,6 +678,8 @@ and dispositions in the PR description under:
 <details>
 <summary>Questions test</summary>
 
-Pending: run in a fresh session before requesting approval.
+Pending: run in a fresh session before requesting approval, once each for
+`UC-ACC-complete-assessment`, `UC-ACC-create-account`, `UC-ACC-sign-in` and
+`UC-ACC-update-assessment`.
 
 </details>
