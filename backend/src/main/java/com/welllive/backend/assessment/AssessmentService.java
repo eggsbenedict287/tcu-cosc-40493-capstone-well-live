@@ -106,6 +106,15 @@ public class AssessmentService {
                 || !assessment.sectionFollowUps().isEmpty();
     }
 
+    /** Records only that the member skipped; no answers are accepted or stored. */
+    @Transactional
+    public void skip(UUID memberId) {
+        members.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED",
+                        "Sign in is required."))
+                .skipAssessment(clock.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
     public void validateSection(SectionValidationRequest request) {
         checkVersion(request.formVersion());
         AssessmentSection section = definition.findSection(request.sectionId())
@@ -215,7 +224,7 @@ public class AssessmentService {
 
         if (item.inputType() == InputType.CONCERN) {
             if (answer.status() == null) {
-                errors.put(field + ".status", "Choose Concern, No concern, Skip, or Others.");
+                errors.put(field + ".status", "Choose Concern, No concern, or Others.");
                 return new AssessmentAnswer(AnswerStatus.SKIPPED, null, null, null);
             }
             if (answer.unit() != null) {

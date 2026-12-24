@@ -32,6 +32,7 @@ import {
   logout,
   Member,
   register,
+  skipAssessment,
   submitAssessment,
   validateSection,
 } from '../api';
@@ -118,7 +119,7 @@ const Home: React.FC = () => {
   const [sectionIndex, setSectionIndex] = useState(0);
   const [reviewing, setReviewing] = useState(false);
   const [completedAt, setCompletedAt] = useState<string | null>(null);
-  const [showWelcome, setShowWelcome] = useState(false);
+  const [assessmentSkipped, setAssessmentSkipped] = useState(false);
   const [savedAssessment, setSavedAssessment] = useState<SavedAssessment | null>(null);
   const [dashboardView, setDashboardView] = useState<DashboardView>('articles');
   const [editingAssessment, setEditingAssessment] = useState(false);
@@ -137,6 +138,8 @@ const Home: React.FC = () => {
   const submissionId = useRef(createSubmissionId());
 
   const currentSection = form?.sections[sectionIndex];
+  const showHome = Boolean(completedAt || assessmentSkipped) && !editingAssessment;
+  const showAssessment = !completedAt && !assessmentSkipped;
   const hasFamilyConcern = useMemo(() => {
     const familySection = form?.sections.find((section) => section.id === 'family_relationship_concerns');
     return Boolean(familySection?.items.some((item) => answers[item.id]?.status === 'CONCERN'));
@@ -155,7 +158,7 @@ const Home: React.FC = () => {
     setAnswers({});
     setSectionFollowUps({});
     setCompletedAt(null);
-    setShowWelcome(false);
+    setAssessmentSkipped(false);
     setReviewing(false);
     setSectionIndex(0);
     setWelcomeName([currentMember.firstName, currentMember.lastName].filter(Boolean).join(' '));
@@ -168,9 +171,9 @@ const Home: React.FC = () => {
         setAnswers(state.saved.answers);
         setSectionFollowUps(state.saved.sectionFollowUps ?? {});
         setCompletedAt(state.saved.completedAt);
-        setShowWelcome(true);
       } else {
         setForm(state.form);
+        setAssessmentSkipped(Boolean(currentMember.assessmentSkipped));
       }
     } catch (requestError) {
       if (isActive()) {
@@ -218,7 +221,7 @@ const Home: React.FC = () => {
       void content.scrollToTop(0).catch(() => undefined);
     });
     return () => cancelAnimationFrame(frame);
-  }, [sectionIndex, reviewing, completedAt, showWelcome, initializing, restoring, registerMode, dashboardView, editingAssessment]);
+  }, [sectionIndex, reviewing, completedAt, assessmentSkipped, initializing, restoring, registerMode, dashboardView, editingAssessment]);
 
   const clearErrors = () => {
     setError('');
@@ -289,7 +292,7 @@ const Home: React.FC = () => {
       setSectionIndex(0);
       setReviewing(false);
       setCompletedAt(null);
-      setShowWelcome(false);
+      setAssessmentSkipped(false);
       setWelcomeName('');
       setRestoreFailed(false);
     } catch (requestError) {
@@ -304,6 +307,7 @@ const Home: React.FC = () => {
     clearErrors();
     setNotice('');
     if (view !== 'assessment') { setDashboardView(view); return; }
+    if (assessmentSkipped) { setAssessmentSkipped(false); return; }
     setBusy(true);
     try {
       const [saved, questionnaire] = await Promise.all([getSavedAssessment(), getAssessmentForm()]);
@@ -318,6 +322,23 @@ const Home: React.FC = () => {
       setDashboardView('assessment');
     } catch (requestError) { handleError(requestError); }
     finally { setBusy(false); }
+  };
+
+  // The account remembers the skip but no answers are sent. Answers entered so far stay in memory
+  // until sign-out or refresh, so the member can pick up where they left off.
+  const handleSkip = async () => {
+    clearErrors();
+    setBusy(true);
+    try {
+      await skipAssessment();
+      setNotice('');
+      setDashboardView('articles');
+      setAssessmentSkipped(true);
+    } catch (requestError) {
+      handleError(requestError);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const startEditing = () => {
@@ -420,6 +441,9 @@ const Home: React.FC = () => {
         setCompletedAt(response.completedAt);
         setSavedAssessment({ formVersion: form.version, completedAt: response.completedAt,
           updatedAt: response.completedAt, revision: 0, answers: allAnswers(form, answers), sectionFollowUps: followUps });
+        setReviewing(false);
+        setDashboardView('articles');
+        setNotice('Your assessment was saved successfully.');
       }
     } catch (requestError) {
       handleError(requestError);
@@ -437,8 +461,9 @@ const Home: React.FC = () => {
             <IonLabel className="ion-text-wrap">{item.question}</IonLabel>
           </IonItem>
           <IonRadioGroup
+            allowEmptySelection
             aria-label={item.question}
-            value={answer?.status}
+            value={answer?.status === 'SKIPPED' ? undefined : answer?.status}
             onIonChange={(event) => {
               const status = event.detail.value as Answers[string]['status'];
               updateAnswer(item.id, {
@@ -493,6 +518,7 @@ const Home: React.FC = () => {
           <IonItem>
             <IonLabel position="stacked">{item.question}</IonLabel>
             <IonSelect
+              interface="popover"
               value={answer?.value}
               placeholder="Select an option"
               onIonChange={(event) =>
@@ -551,6 +577,7 @@ const Home: React.FC = () => {
           <IonItem>
             <IonLabel position="stacked">Unit</IonLabel>
             <IonSelect
+              interface="popover"
               value={answer?.unit}
               placeholder="Select a unit"
               onIonChange={(event) =>
@@ -567,6 +594,10 @@ const Home: React.FC = () => {
     );
   };
 
+  const skipButton = !editingAssessment && (
+    <IonButton fill="clear" disabled={busy} onClick={handleSkip}>Skip assessment</IonButton>
+  );
+
   if (initializing) {
     return <IonLoading isOpen message="Connecting to Well Live..." />;
   }
@@ -576,7 +607,7 @@ const Home: React.FC = () => {
       <IonHeader>
         <IonToolbar>
           <IonTitle>Well Live</IonTitle>
-          {member && (!completedAt || !showWelcome || editingAssessment) && (
+          {member && !showHome && (
             <IonButton slot="end" fill="clear" onClick={handleLogout} disabled={busy || restoring || editingAssessment}>
               Sign out
             </IonButton>
@@ -616,12 +647,16 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && !restoring && !restoreFailed && form && (!completedAt || editingAssessment) && !reviewing && currentSection && (
+        {member && !restoring && !restoreFailed && form && (showAssessment || editingAssessment) && !reviewing && currentSection && (
           <section>
-            <p>{member.email}</p>
+            <div className="assessment-header">
+              <p>{member.email}</p>
+              {skipButton}
+            </div>
             <h2>{currentSection.title}</h2>
             <p>{form.explanation}</p>
-            <p>Section {sectionIndex + 1} of {form.sections.length}. Questions are optional.</p>
+            <p>Section {sectionIndex + 1} of {form.sections.length}. Questions are optional;
+              anything you leave unanswered is recorded as skipped. Select a chosen response again to clear it.</p>
             {currentSection.items.map(renderQuestion)}
             {currentSection.id === 'family_relationship_concerns' && hasFamilyConcern && (
               <IonItem>
@@ -665,7 +700,7 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && !restoring && !restoreFailed && !form && !completedAt && (
+        {member && !restoring && !restoreFailed && !form && showAssessment && (
           <section>
             <h2>Assessment form unavailable</h2>
             <p>You are signed in, but the questionnaire could not be loaded.</p>
@@ -673,9 +708,12 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && form && reviewing && (!completedAt || editingAssessment) && (
+        {member && form && reviewing && (showAssessment || editingAssessment) && (
           <section>
-            <h2>Review your answers</h2>
+            <div className="assessment-header">
+              <h2>Review your answers</h2>
+              {skipButton}
+            </div>
             <p>{form.explanation}</p>
             {form.sections.map((section) => (
               <div key={section.id}>
@@ -720,18 +758,7 @@ const Home: React.FC = () => {
           </section>
         )}
 
-                {completedAt && !showWelcome && !editingAssessment && (
-          <section>
-            <h2>Assessment submitted</h2>
-            <p>Your assessment was saved successfully.</p>
-            <p>Completed at: {new Date(completedAt).toLocaleString()}</p>
-            <IonButton onClick={() => setShowWelcome(true)}>
-              Continue to home
-            </IonButton>
-          </section>
-        )}
-
-        {member && completedAt && showWelcome && !editingAssessment && (
+        {member && showHome && (
           <div className="wl-dashboard">
             <div className="wl-dashboard-main">
               {notice && <p className="wl-save-notice" role="status">{notice}</p>}
@@ -742,7 +769,7 @@ const Home: React.FC = () => {
                     <h1 id="welcome-heading">{welcomeName.trim() ? `Welcome, ${welcomeName.trim()}!` : 'Welcome to Well Live'}</h1>
                     <p>Your space for wellness education and support.</p>
                   </section>
-                  <ArticleLibrary answers={savedAssessment?.answers ?? answers} />
+                  <ArticleLibrary answers={savedAssessment?.answers ?? {}} />
                 </>
               )}
               {dashboardView === 'profile' && (
@@ -752,10 +779,14 @@ const Home: React.FC = () => {
                   <dl className="wl-profile-data">
                     <div><dt>Name</dt><dd>{welcomeName || 'Not provided'}</dd></div>
                     <div><dt>Email</dt><dd>{member.email}</dd></div>
-                    <div><dt>Health assessment</dt><dd>Completed</dd></div>
-                    <div><dt>Last updated</dt><dd>{new Date(savedAssessment?.updatedAt ?? completedAt).toLocaleString()}</dd></div>
+                    <div><dt>Health assessment</dt><dd>{completedAt ? 'Completed' : 'Not taken'}</dd></div>
+                    {completedAt && (
+                      <div><dt>Last updated</dt><dd>{new Date(savedAssessment?.updatedAt ?? completedAt).toLocaleString()}</dd></div>
+                    )}
                   </dl>
-                  <button type="button" className="wl-button" disabled={busy} onClick={() => { void navigateDashboard('assessment'); }}>View my assessment</button>
+                  <button type="button" className="wl-button" disabled={busy} onClick={() => { void navigateDashboard('assessment'); }}>
+                    {completedAt ? 'View my assessment' : 'Take the assessment'}
+                  </button>
                 </section>
               )}
               {dashboardView === 'assessment' && savedAssessment && form && (

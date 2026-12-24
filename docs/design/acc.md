@@ -25,7 +25,9 @@
 > implementation is in [`backend/`](../../backend/); reconcile this
 > design and the requirements against that code before approval.
 > The sections added for create-account, sign-in and update-assessment
-> describe the code at `45a8401` on branch `will3`.
+> describe the code at `45a8401` on branch `will3`. The skip behavior
+> (`UC-ACC-complete-assessment` extension 3a) and the unanswered-item default
+> were added on 2026-12-24.
 
 ## Overview
 
@@ -42,8 +44,9 @@ The same API creates accounts and signs members in with an HTTP-only session
 cookie and a CSRF token, and lets a member read and replace their saved
 assessment. The Ionic client in [`frontend-ionic/`](../../frontend-ionic/)
 provides the sign-in and account screens, the questionnaire, the saved
-assessment view and the edit flow. Skip and leave behavior stays on the
-frontend and creates no row. The area does not implement display identity,
+assessment view and the edit flow. Skipping the whole assessment records only
+the time of the skip on the member; leaving stays on the frontend. Neither
+creates an assessment row. The area does not implement display identity,
 account deletion, personalization settings or questionnaire administration.
 
 ## Components & classes
@@ -57,6 +60,7 @@ classDiagram
         +handleAuthentication()
         +restoreMember()
         +submit()
+        +handleSkip()
     }
     class AuthPanel {
         <<frontend>>
@@ -90,12 +94,14 @@ classDiagram
         +form()
         +validateSection()
         +complete()
+        +skip()
     }
     class AssessmentService {
         +findCompleted()
         +update()
         +validateSection()
         +complete()
+        +skip()
     }
     class AssessmentRepository {
         +findByMemberId()
@@ -121,7 +127,7 @@ classDiagram
 
 | Path | Status | Responsibility |
 |---|---|---|
-| `backend/src/main/java/com/welllive/backend/assessment/AssessmentController.java` | Implemented | Form, section-validation and completion routes |
+| `backend/src/main/java/com/welllive/backend/assessment/AssessmentController.java` | Implemented | Form, section-validation, completion and skip routes |
 | `backend/src/main/java/com/welllive/backend/assessment/AssessmentService.java` | Implemented | Validation, normalization, member ownership, retry reconciliation and atomic completion |
 | `backend/src/main/java/com/welllive/backend/repository/AssessmentRepository.java` | Implemented | Assessment persistence; one row per member is enforced by the database |
 | `backend/src/main/java/com/welllive/backend/assessment/AssessmentDefinition.java` | Implemented | Fixed version 1 questionnaire and stable question IDs |
@@ -129,7 +135,7 @@ classDiagram
 | `backend/src/main/java/com/welllive/backend/security/AssessmentAnswerProtector.java` | Implemented | AES-GCM answer encryption using a key configured outside the database |
 | `backend/src/main/java/com/welllive/backend/config/SecurityConfig.java` | Implemented | Public routes, CSRF cookie, CORS, BCrypt, session-ID rotation and the `401`/`403` error bodies |
 | `backend/src/main/java/com/welllive/backend/error/ApiExceptionHandler.java` | Implemented | Safe error responses, including `503` for database and sign-in service failures |
-| `frontend-ionic/src/pages/Home.tsx` | Implemented | Sign-in and registration handling, restoring the member, the questionnaire, review, submit, edit and the dashboard |
+| `frontend-ionic/src/pages/Home.tsx` | Implemented | Sign-in and registration handling, restoring the member, the questionnaire, review, submit, skip, edit and the dashboard |
 | `frontend-ionic/src/components/AuthPanel.tsx` | Implemented | Sign-in and create-account form |
 | `frontend-ionic/src/components/SavedAssessmentView.tsx` | Implemented | Read-only view of saved answers with "Edit answers" |
 | `frontend-ionic/src/components/MemberSidebar.tsx` | Implemented | Dashboard navigation and sign-out |
@@ -155,6 +161,10 @@ sequenceDiagram
     API-->>UI: Definition and explanation (2–3)
 
     alt Skip whole assessment (3a)
+        M->>UI: Skip assessment, from any section or the review
+        UI->>API: POST /api/assessment/skip (no answers sent)
+        API->>DB: Record the skip time on the member
+        API-->>UI: 204
         UI-->>M: General feed and assessment available later
     else Continue assessment
         loop Each section (4–6)
@@ -189,11 +199,18 @@ sequenceDiagram
             else Saved
                 DB-->>API: Committed
                 API-->>UI: Completion timestamp
-                UI-->>M: Confirmation and general feed (9–10)
+                UI-->>M: General feed with a saved message (9–10)
             end
         end
     end
 ```
+
+After a skip, the assessment stays available from the sidebar ("Health
+assessment") and the profile ("Take the assessment"). Answers entered before
+the skip stay in page memory, so the member resumes where they stopped; a
+reload or sign-out discards them. If the skip cannot be recorded, the member
+stays on the assessment with their answers and sees the error. Skipping is not
+offered while editing a saved assessment.
 
 If the save response is lost, the member can retry using the same
 submission ID. This recovery behavior must be added to the use case.
@@ -236,14 +253,14 @@ sequenceDiagram
                 UI->>API: GET /api/assessment
                 API-->>UI: 204, no assessment
                 UI->>API: GET /api/assessment/form
-                UI-->>V: Questionnaire begins (7a, without the choice in step 7)
+                UI-->>V: Questionnaire begins, with "Skip assessment" available (7–8)
             end
         end
     end
 ```
 
-Step 7 (offer to start or skip the assessment) and step 8 (skip to the feed)
-are **not built**: the questionnaire opens directly. POST-2 (default display
+Step 7 has no separate offer screen: the questionnaire opens directly and
+carries a "Skip assessment" button, which leads to the feed (step 8). POST-2 (default display
 identity) is **not built**; `UC-ACC-set-display-identity` does not exist yet.
 Extension \*a waits on `FEAT-subscriptions`.
 
@@ -273,8 +290,10 @@ sequenceDiagram
         UI->>API: GET /api/assessment
         alt 200, saved assessment
             UI-->>M: Dashboard with the article library (5)
-        else 204, none saved
-            UI-->>M: Questionnaire instead of the feed
+        else 204, none saved, but the member skipped before
+            UI-->>M: Dashboard with the general feed (5)
+        else 204, none saved and never skipped
+            UI-->>M: Questionnaire, with "Skip assessment" available
         else Error
             UI-->>M: Retry option; saved answers unchanged
         end
@@ -354,10 +373,11 @@ section 8.2.
 | `GET /api/assessment/form` | Signed-in member | None | `200`: version and sections with stable item IDs, wording, input metadata and follow-up associations | `401` unauthenticated; `403` unauthorized; `503` dependency unavailable |
 | `POST /api/assessment/section-validations` | Signed-in member | Form version, section ID and pending answers | `200`: valid; nothing persisted | `400` malformed request; `401`; `403`; `409 FORM_CHANGED`; `422 VALIDATION_FAILED` |
 | `POST /api/assessment` | Signed-in member completing their own assessment | Form version, submission ID and confirmed answers | `201`: original completion timestamp, including a successful retry of the same submission | `400`; `401`; `403`; `409 ASSESSMENT_EXISTS`; `409 SUBMISSION_ID_REUSED`; `409 FORM_CHANGED`; `422`; `503` confirmed save failure |
+| `POST /api/assessment/skip` (`UC-ACC-complete-assessment` 3a) | Signed-in member, for themselves only | None | `204`: skip recorded, no answers stored. Repeating it keeps the first skip time | `401`; missing CSRF token: `403` |
 | `GET /api/auth/csrf` | Anyone; reads and writes no member data | None | `200`: the CSRF header name; sets the readable `XSRF-TOKEN` cookie | None specific |
-| `POST /api/auth/register` (`UC-ACC-create-account`) | A visitor | First name, last name, email, password, age-eligibility confirmation, terms and disclaimer acceptance | `201`: member ID, email, first and last name; session started | 4a: `422 VALIDATION_FAILED` with field errors. 5a: `409 ACCOUNT_UNAVAILABLE`, generic message. 6a: `503 SERVICE_UNAVAILABLE`. Missing CSRF token: `403` |
-| `POST /api/auth/login` (`UC-ACC-sign-in`) | A member | Email and password | `200`: member ID, email, first and last name; session ID rotated | 4a: `401 INVALID_CREDENTIALS`, "Email or password is incorrect." 4d: `503 SIGN_IN_UNAVAILABLE`. Malformed body: `422` or `400`. Missing CSRF token: `403` |
-| `GET /api/auth/me` (no use case step) | Signed-in member | None | `200`: member ID, email, first and last name | `401 UNAUTHENTICATED` |
+| `POST /api/auth/register` (`UC-ACC-create-account`) | A visitor | First name, last name, email, password, age-eligibility confirmation, terms and disclaimer acceptance | `201`: member ID, email, first and last name, `assessmentSkipped`; session started | 4a: `422 VALIDATION_FAILED` with field errors. 5a: `409 ACCOUNT_UNAVAILABLE`, generic message. 6a: `503 SERVICE_UNAVAILABLE`. Missing CSRF token: `403` |
+| `POST /api/auth/login` (`UC-ACC-sign-in`) | A member | Email and password | `200`: member ID, email, first and last name, `assessmentSkipped`; session ID rotated | 4a: `401 INVALID_CREDENTIALS`, "Email or password is incorrect." 4d: `503 SIGN_IN_UNAVAILABLE`. Malformed body: `422` or `400`. Missing CSRF token: `403` |
+| `GET /api/auth/me` (no use case step) | Signed-in member | None | `200`: member ID, email, first and last name, `assessmentSkipped` | `401 UNAUTHENTICATED` |
 | `POST /api/auth/logout` (no use case step) | Signed-in member | None | `200`; session invalidated | `401`; missing CSRF token: `403` |
 | `GET /api/assessment` (`UC-ACC-update-assessment` steps 1–2) | Signed-in member, for their own assessment only; the member comes from the session | None | `200`: form version, completedAt, updatedAt, revision, answers, section follow-ups, sent with `Cache-Control: no-store`. `204`: no saved assessment | `401` |
 | `PUT /api/assessment` (`UC-ACC-update-assessment` steps 3–5) | Signed-in member, for their own assessment only | Form version, update ID, expected revision, answers, section follow-ups, `confirmClearAll` | `200`: the saved assessment as for `GET`, with the new revision and updatedAt | 4a: `422 VALIDATION_FAILED`. 3a without confirmation: `422 CLEAR_CONFIRMATION_REQUIRED`. Edited elsewhere since loading: `409 ASSESSMENT_CHANGED`. Same update ID with different answers: `409 UPDATE_ID_REUSED`. No saved assessment: `404 ASSESSMENT_NOT_FOUND`. Other form version: `409 FORM_CHANGED`. 5a: `503` |
@@ -369,9 +389,11 @@ Unexpected server failures return a user-safe `500` response without
 stack traces or answer values.
 
 Answer fields distinguish Concern, No concern, Skipped and Others responses,
-numeric values with units, optional basic text and follow-up text. The concern
-options are served by the backend in that order, with Others last; Others
-requires a short text value. Height, weight and age remain typed numeric
+numeric values with units, optional basic text and follow-up text. The backend
+serves the concern options Concern, No concern and Others, in that order;
+Others requires a short text value. Skipped is not offered as an option: it is
+the default for any item left unanswered. Selecting a chosen concern response
+again clears it, which returns the item to Skipped. Height, weight and age remain typed numeric
 fields, while profile details remain typed text. Final submission normalizes
 unanswered items exactly as the confirmation summary does.
 
@@ -388,7 +410,8 @@ form must be reloaded; do not silently discard them.
 **Keep pending answers in page memory until confirmation.**
 Rejected: saving each section, because leaving or skipping the whole
 assessment must create no assessment. Reloading or closing the page
-discards pending answers.
+discards pending answers. Skipping keeps them in page memory, so the member
+can go back to them until a reload or sign-out.
 
 **Save one assessment atomically.**
 Rejected: independent writes for answers and completion metadata,
@@ -475,12 +498,18 @@ an update that removes every disclosed answer without `confirmClearAll`.
 Rejected: a browser-only check, which architecture §8.2, Validation and
 authorization, says is not authoritative.
 
-**Choose the first screen from the saved assessment.** After sign-in,
-registration or a page reload, the frontend calls `GET /api/assessment`: a
-saved assessment opens the dashboard, none opens the questionnaire, and a
-failure offers a retry rather than a blank questionnaire. The rejected
-alternative is not recorded. This choice is why a member who has not
-finished the assessment never reaches the feed.
+**Choose the first screen from the saved assessment and the recorded skip.**
+After sign-in, registration or a page reload, the frontend calls
+`GET /api/assessment`: a saved assessment opens the dashboard. With none saved,
+a member who skipped before also gets the dashboard, and any other member gets
+the questionnaire. A failure offers a retry rather than a blank questionnaire.
+The rejected alternative is not recorded.
+
+**Record a skip on the member, not as an assessment.** The member row keeps the
+time of the first skip, so the member is not asked again at every sign-in.
+Rejected: keeping the skip only in the page, because a reload or new sign-in
+would reopen the questionnaire. A completed assessment takes precedence over an
+earlier skip.
 
 ## Data model
 
@@ -519,6 +548,8 @@ The as-built account and update sections add these changes:
   time, a revision number starting at 0 and incremented on every update, and
   the last update ID. Existing rows get their completion time as their
   last-updated time.
+- **Assessment skip** (`V4__member_assessment_skipped.sql`): nullable time the
+  member first skipped the assessment. It holds no answers.
 
 No display-identity or deletion state exists yet.
 
@@ -543,14 +574,14 @@ and authentication facilities rather than custom cryptography.
 | Use case, flow | Level | Asserts |
 |---|---|---|
 | Main success | Integration and UI | Summary matches entered values; confirmation creates one protected assessment and UTC timestamp and opens the general feed |
-| 3a: skip whole assessment | UI and integration | No assessment is created; member can take it later |
+| 3a: skip whole assessment | UI and integration | No assessment is created; the skip is remembered after a new sign-in; the member can take it later. Covered by: `RestorationIntegrationTest` "skipping is remembered after a new login and the assessment can still be taken"; `Home.test.tsx` "skipping submits no answers, opens the general home page, and keeps the draft for going back", "a member who skipped before returns to the home page and can still take the assessment", "a skip that cannot be recorded keeps the member on the assessment with their answers" and "the skip option is not offered while editing a saved assessment" |
 | Revised 4a: follow-up | UI | Associated Concern reveals Sarah's prompt; text is optional |
 | Revised 5a: invalid input | Unit and integration | Invalid units, numeric values or text receive safe errors without saving |
 | 4b: leave | UI and integration | Pending answers are discarded and nothing is saved |
 | 7a: edit summary | UI | Revised values appear in summary and final submission |
 | 9a: save failure | Integration | Failure rolls back the assessment; UI retains answers for retry |
-| Concern response choices | Unit and integration | Concern, No concern, Skipped and Others remain distinct; Others requires short text and is last in the form options |
-| Untouched items | UI and integration | Summary and persisted answers normalize untouched items to Skipped |
+| Concern response choices | Unit and integration | Concern, No concern, Skipped and Others remain distinct; Others requires short text and is last in the form options; Skipped is not an option |
+| Untouched items | UI and integration | Summary and persisted answers normalize untouched or cleared items to Skipped. UI covered by: `Home.test.tsx` "unanswered questions default to Skipped until an answer is selected, and can be cleared again" |
 | All skipped | Integration | Confirmation creates a completed assessment with no disclosed answers |
 | Text boundaries | Unit | Trimmed text at 500 Unicode code points passes; 501 fails; blank text becomes skipped |
 | Numeric boundaries | Unit | Positive finite height/weight with at most two decimal places and valid units pass; invalid values fail; age accepts integers 0–150 |
@@ -569,7 +600,8 @@ The rows below were added with the as-built sections. Each names the existing
 test that covers it, or says **No test**. Backend tests are in
 `backend/src/test/java/com/welllive/backend/`; frontend tests are in
 `frontend-ionic/src/`. All 21 backend and 45 frontend tests passed on
-2026-12-05.
+2026-12-05; after the skip changes, all 22 backend and 51 frontend tests passed
+on 2026-12-24.
 
 | Use case, flow | Level | Asserts |
 |---|---|---|
@@ -580,7 +612,7 @@ test that covers it, or says **No test**. Backend tests are in
 | UC-ACC-create-account 4a | Integration and UI | Blank or over-long names create no account; errors appear in the form with fields kept. Covered by: `RestorationIntegrationTest` "names are required and blank or long names do not create accounts"; `AuthPanel.test.tsx` "API errors are shown within the form and retain the current fields for correction". Email and password validation: **No test** |
 | UC-ACC-create-account 5a | Integration | A registered email, in any letter case, returns the generic conflict and creates nothing. **No test** |
 | UC-ACC-create-account 6a | Integration | A database failure keeps no account and returns `503`. **No test** |
-| UC-ACC-create-account 7, 8 | — | Not built |
+| UC-ACC-create-account 7, 8 | Integration and UI | Skipping from the questionnaire opens the feed. Covered by the tests listed for `UC-ACC-complete-assessment` 3a |
 | UC-ACC-sign-in main | Integration and UI | A new sign-in reads only that member's saved answers; the frontend sends the CSRF cookie and header. Covered by: `RestorationIntegrationTest` "reads only the signed-in member's saved answers after a new login"; `api.test.ts` "signs in using the backend CSRF cookie and header contract" |
 | UC-ACC-sign-in, accounts without names | Integration | Accounts created before names were collected can still sign in. Covered by: `RestorationIntegrationTest` "accounts created before names were collected can still sign in" |
 | UC-ACC-sign-in 4a | Integration and UI | Wrong email or password returns the generic `401` message. Frontend display covered by `AuthPanel.test.tsx` "API errors are shown within the form and retain the current fields for correction". Backend response: **No test** |
@@ -636,7 +668,7 @@ as-built record.
 | Requirements still describe placeholder questions and universal Other | Pair | Must align use case, rules and associated information before approval |
 | Response semantics and stable-ID mapping | Pair and Sarah | Version 1 maps every questionnaire item; confirm the mappings and answer choices before freezing the client contract |
 | Registration requires first and last name, but the `UC-ACC-create-account` Associated Information does not list them | Team | The use case needs the fields and their rules, or the code drops them |
-| No skip choice after registration (`UC-ACC-create-account` steps 7–8, `UC-ACC-complete-assessment` extension 3a); a member without a saved assessment never reaches the feed | Team | A required path is missing in the frontend |
+| `UC-ACC-create-account` step 7 offers the choice to start or skip; the frontend opens the questionnaire with a skip button instead of asking first | Team | Decide whether this meets the step or a separate offer is needed |
 | Clearing all answers keeps the assessment row, completion time and revision, with every answer Skipped; `UC-ACC-update-assessment` extension 3a2 says the stored answers are deleted | Team | Decide whether this meets the use case or the row must be deleted |
 | Revision checks on update are not recorded in the use case or the architecture (see "Changes to the architecture-of-record") | Team | The use case and §8.2 need the rule, or the code drops it |
 | Session restore on page load, sign-out and the read-only profile view have no use case step | Team | Either a use case gains the steps, or they are recorded as scope beyond the use cases |

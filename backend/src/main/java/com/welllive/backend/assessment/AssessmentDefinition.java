@@ -12,10 +12,10 @@ import java.util.stream.Collectors;
 @Component
 public class AssessmentDefinition {
     public static final int VERSION = 2;
+    // Skipped is not offered as a choice: it is the default for any item left unanswered.
     private static final List<AnswerOption> CONCERN_OPTIONS = List.of(
             new AnswerOption("CONCERN", "Concern", false),
             new AnswerOption("NO_CONCERN", "No concern", false),
-            new AnswerOption("SKIPPED", "Skip", false),
             new AnswerOption("OTHER", "Others", true));
     private final List<AssessmentSection> sections;
     private final Map<String, AssessmentItem> items;

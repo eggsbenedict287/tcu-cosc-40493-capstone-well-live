@@ -43,6 +43,7 @@ export interface Member {
   email: string;
   firstName?: string;
   lastName?: string;
+  assessmentSkipped?: boolean;
 }
 
 export interface SavedAssessment {
@@ -242,6 +243,10 @@ export function validateSection(
     },
     true,
   );
+}
+
+export function skipAssessment(): Promise<void> {
+  return request<void>('/api/assessment/skip', { method: 'POST' }, true);
 }
 
 export function submitAssessment(

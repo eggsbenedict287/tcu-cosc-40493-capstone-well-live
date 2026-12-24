@@ -73,6 +73,13 @@ public class AssessmentController {
         return service.complete(member.memberId(), request);
     }
 
+    @PostMapping("/skip")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void skip(@AuthenticationPrincipal MemberPrincipal member) {
+        ensureEnabled();
+        service.skip(member.memberId());
+    }
+
     private void ensureEnabled() {
         if (!enabled) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "ASSESSMENT_UNAVAILABLE",

@@ -1,0 +1,1 @@
+ALTER TABLE members ADD COLUMN assessment_skipped_at TIMESTAMP WITH TIME ZONE;

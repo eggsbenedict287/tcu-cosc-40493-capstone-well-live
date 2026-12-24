@@ -1,7 +1,7 @@
 import React from 'react';
 import type * as MockReact from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { getAssessmentForm, getCurrentMember, getSavedAssessment, login, logout, updateAssessment, validateSection } from '../api';
+import { getAssessmentForm, getCurrentMember, getSavedAssessment, login, logout, skipAssessment, submitAssessment, updateAssessment, validateSection } from '../api';
 import { loadMemberHome } from '../memberHome';
 import Home from './Home';
 
@@ -53,7 +53,7 @@ jest.mock('@ionic/react', () => {
     IonRadioGroup: (props: MockRadioGroupProps) => mockReact.createElement('select', {
       'aria-label': props['aria-label'], value: props.value ?? '',
       onChange: (event: MockReact.ChangeEvent<HTMLSelectElement>) => props.onIonChange({ detail: { value: event.target.value } }),
-    }, ['', 'CONCERN', 'NO_CONCERN', 'SKIPPED'].map((value) => mockReact.createElement('option', { key: value, value }, value))),
+    }, ['', 'CONCERN', 'NO_CONCERN'].map((value) => mockReact.createElement('option', { key: value, value }, value))),
     IonSelect: container, IonSelectOption: container,
     IonContent: content,
     IonLoading: () => null,
@@ -170,8 +170,7 @@ test('signing out remounts an empty sign-in form', async () => {
 
 const editForm = { version: 1, explanation: 'Optional', sections: [{ id: 'physical_concerns',
   title: 'Physical concerns', items: [{ id: 'sleep_problems', question: 'Sleep problems', inputType: 'CONCERN',
-    options: [{ value: 'CONCERN', label: 'Concern' }, { value: 'NO_CONCERN', label: 'No concern' },
-      { value: 'SKIPPED', label: 'Skip' }], units: [], followUpPrompt: null }] }] };
+    options: [{ value: 'CONCERN', label: 'Concern' }, { value: 'NO_CONCERN', label: 'No concern' }], units: [], followUpPrompt: null }] }] };
 const savedSnapshot = { formVersion: 1, completedAt: '2026-11-17T20:00:00Z', updatedAt: '2026-11-17T20:00:00Z',
   revision: 0, answers: { sleep_problems: { status: 'CONCERN' } }, sectionFollowUps: {} };
 
@@ -233,6 +232,96 @@ test('failed saves retain edits for retry while Cancel returns to the previous s
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel changes' }));
   expect(screen.getByText('Concern')).toBeInTheDocument();
+});
+
+test('unanswered questions default to Skipped until an answer is selected, and can be cleared again', async () => {
+  (loadMemberHome as jest.Mock).mockResolvedValue({ form: editForm, saved: null });
+  render(<Home />);
+  await screen.findByRole('heading', { name: 'Physical concerns' });
+  expect(screen.queryByText('Skip')).not.toBeInTheDocument();
+
+  const review = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Review answers' }));
+    await screen.findByRole('heading', { name: 'Review your answers' });
+  };
+  await review();
+  expect(screen.getByText('Skipped')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Back to answers' }));
+  fireEvent.change(screen.getByLabelText('Sleep problems'), { target: { value: 'CONCERN' } });
+  await review();
+  expect(screen.getByText('Concern')).toBeInTheDocument();
+  expect(screen.queryByText('Skipped')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Back to answers' }));
+  fireEvent.change(screen.getByLabelText('Sleep problems'), { target: { value: '' } });
+  await review();
+  expect(screen.getByText('Skipped')).toBeInTheDocument();
+  expect(validateSection).toHaveBeenLastCalledWith(1, 'physical_concerns', {}, {});
+});
+
+test('submitting goes straight to the home page with a saved confirmation', async () => {
+  (loadMemberHome as jest.Mock).mockResolvedValue({ form: editForm, saved: null });
+  (submitAssessment as jest.Mock).mockResolvedValue({ formVersion: 1, completedAt: '2026-11-17T20:00:00Z' });
+  render(<Home />);
+  await screen.findByRole('heading', { name: 'Physical concerns' });
+  fireEvent.change(screen.getByLabelText('Sleep problems'), { target: { value: 'CONCERN' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review answers' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Submit assessment' }));
+  expect(await screen.findByRole('heading', { name: 'Welcome, Elijah Johnston!' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Your assessment was saved successfully.');
+  expect(screen.getByText('Article state: CONCERN')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Continue to home' })).not.toBeInTheDocument();
+});
+
+test('skipping submits no answers, opens the general home page, and keeps the draft for going back', async () => {
+  (loadMemberHome as jest.Mock).mockResolvedValue({ form: editForm, saved: null });
+  render(<Home />);
+  await screen.findByRole('heading', { name: 'Physical concerns' });
+  fireEvent.change(screen.getByLabelText('Sleep problems'), { target: { value: 'CONCERN' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Skip assessment' }));
+  expect(await screen.findByRole('heading', { name: 'Welcome, Elijah Johnston!' })).toBeInTheDocument();
+  expect(screen.getByText('Article state: general')).toBeInTheDocument();
+  expect(skipAssessment).toHaveBeenCalledTimes(1);
+  expect(submitAssessment).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+  expect(await screen.findByText('Not taken')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Take the assessment' }));
+  await screen.findByRole('heading', { name: 'Physical concerns' });
+  expect(screen.getByLabelText('Sleep problems')).toHaveValue('CONCERN');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Review answers' }));
+  await screen.findByRole('heading', { name: 'Review your answers' });
+  fireEvent.click(screen.getByRole('button', { name: 'Skip assessment' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Health assessment' }));
+  expect(await screen.findByRole('heading', { name: 'Review your answers' })).toBeInTheDocument();
+});
+
+test('a member who skipped before returns to the home page and can still take the assessment', async () => {
+  (getCurrentMember as jest.Mock).mockResolvedValue({ ...member, assessmentSkipped: true });
+  (loadMemberHome as jest.Mock).mockResolvedValue({ form: editForm, saved: null });
+  render(<Home />);
+  expect(await screen.findByRole('heading', { name: 'Welcome, Elijah Johnston!' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Health assessment' }));
+  expect(await screen.findByRole('heading', { name: 'Physical concerns' })).toBeInTheDocument();
+});
+
+test('a skip that cannot be recorded keeps the member on the assessment with their answers', async () => {
+  (loadMemberHome as jest.Mock).mockResolvedValue({ form: editForm, saved: null });
+  (skipAssessment as jest.Mock).mockRejectedValueOnce(new Error('Offline'));
+  render(<Home />);
+  await screen.findByRole('heading', { name: 'Physical concerns' });
+  fireEvent.change(screen.getByLabelText('Sleep problems'), { target: { value: 'CONCERN' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Skip assessment' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Offline');
+  expect(screen.getByLabelText('Sleep problems')).toHaveValue('CONCERN');
+});
+
+test('the skip option is not offered while editing a saved assessment', async () => {
+  await openSavedAnswers();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit answers' }));
+  expect(screen.queryByRole('button', { name: 'Skip assessment' })).not.toBeInTheDocument();
 });
 
 test('clearing all answers requires explicit confirmation before saving', async () => {

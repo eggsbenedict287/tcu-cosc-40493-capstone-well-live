@@ -99,6 +99,33 @@ class RestorationIntegrationTest {
         assertThat(assessments.count()).isEqualTo(1);
     }
 
+    @Test void skippingIsRememberedAfterANewLoginAndTheAssessmentCanStillBeTaken() throws Exception {
+        mvc.perform(csrf(post("/api/assessment/skip"), null)).andExpect(status().isUnauthorized());
+        MockHttpSession session = register("later@example.test", "Later", "Member");
+        MockHttpSession other = register("unaffected@example.test", "Other", "Member");
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(jsonPath("$.assessmentSkipped").value(false));
+
+        mvc.perform(csrf(post("/api/assessment/skip"), session)).andExpect(status().isNoContent());
+        Instant skippedAt = members.findByEmailIgnoreCase("later@example.test").orElseThrow().getAssessmentSkippedAt();
+        mvc.perform(csrf(post("/api/assessment/skip"), session)).andExpect(status().isNoContent());
+        assertThat(members.findByEmailIgnoreCase("later@example.test").orElseThrow().getAssessmentSkippedAt())
+                .isNotNull().isEqualTo(skippedAt);
+        assertThat(assessments.count()).isZero();
+        mvc.perform(get("/api/auth/me").session(other)).andExpect(jsonPath("$.assessmentSkipped").value(false));
+
+        mvc.perform(csrf(post("/api/auth/logout"), session)).andExpect(status().isOk());
+        var login = mvc.perform(csrf(post("/api/auth/login"), null).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("email", "later@example.test", "password", PASSWORD))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assessmentSkipped").value(true)).andReturn();
+        MockHttpSession newSession = (MockHttpSession) login.getRequest().getSession(false);
+        mvc.perform(csrf(post("/api/assessment"), newSession).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("formVersion", AssessmentDefinition.VERSION,
+                        "submissionId", UUID.randomUUID(), "answers", Map.of()))))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/assessment").session(newSession)).andExpect(status().isOk());
+    }
+
     @Test void anAllSkippedAssessmentIsRestoredAsCompleted() throws Exception {
         MockHttpSession session = register("skipped@example.test", "Skip", "Member");
         mvc.perform(csrf(post("/api/assessment"), session).contentType(MediaType.APPLICATION_JSON)

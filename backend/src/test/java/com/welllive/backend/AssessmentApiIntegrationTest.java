@@ -94,9 +94,9 @@ class AssessmentApiIntegrationTest {
                 .andExpect(jsonPath("$.sections[1].items[0].id").value("memory_difficulties"))
                 .andExpect(jsonPath("$.sections[1].items[0].options[0].label").value("Concern"))
                 .andExpect(jsonPath("$.sections[1].items[0].options[1].label").value("No concern"))
-                .andExpect(jsonPath("$.sections[1].items[0].options[2].label").value("Skip"))
-                .andExpect(jsonPath("$.sections[1].items[0].options[3].label").value("Others"))
-                .andExpect(jsonPath("$.sections[1].items[0].options[3].requiresShortAnswer").value(true));
+                .andExpect(jsonPath("$.sections[1].items[0].options.length()").value(3))
+                .andExpect(jsonPath("$.sections[1].items[0].options[2].label").value("Others"))
+                .andExpect(jsonPath("$.sections[1].items[0].options[2].requiresShortAnswer").value(true));
     }
 
     @Test

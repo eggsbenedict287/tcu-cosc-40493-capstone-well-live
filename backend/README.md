@@ -70,11 +70,12 @@ name; it deliberately does not echo the token in the response body.
 | `GET /api/auth/csrf` | Set/read the CSRF token and return its header name |
 | `POST /api/auth/register` | Create account; request has `email`, `password`, `ageEligibilityConfirmed`, `termsAccepted` |
 | `POST /api/auth/login` | Start session; request has `email`, `password` |
-| `GET /api/auth/me` | Return the authenticated member ID and email |
+| `GET /api/auth/me` | Return the authenticated member ID, email, names and `assessmentSkipped` (also returned by registration and sign-in) |
 | `POST /api/auth/logout` | Invalidate the member session |
 | `GET /api/assessment/form` | Return version 1, explanation, sections, stable item IDs, questions, input types, and answer options |
 | `POST /api/assessment/section-validations` | Validate a pending section without saving |
 | `POST /api/assessment` | Complete the authenticated member's assessment |
+| `POST /api/assessment/skip` | Record that the member skipped the assessment; takes no body, stores no answers and returns `204`. The member can still complete it later |
 
 Assessment request example:
 
@@ -96,8 +97,10 @@ Assessment request example:
 ```
 
 Concern items in the form response offer `CONCERN` (“Concern”),
-`NO_CONCERN` (“No concern”), `SKIPPED` (“Skip”), and `OTHER` (“Others”)
-in that order. `OTHER` is always the last option and requires a short
+`NO_CONCERN` (“No concern”), and `OTHER` (“Others”) in that order.
+`SKIPPED` is not offered as a choice: it is the stored status of any item left
+unanswered, and the API still accepts it in requests so that saved answers can
+be sent back unchanged. `OTHER` is always the last option and requires a short
 `value` of at most 500 Unicode code points. Typed fields such as height,
 weight, age, ethnicity and language keep their own input types instead of
 concern options. Prompt-level follow-ups (for example “Where?”) remain separate

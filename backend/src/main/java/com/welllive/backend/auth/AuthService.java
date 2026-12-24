@@ -63,7 +63,8 @@ public class AuthService {
         Member member = members.findById(memberId)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED",
                         "Sign in is required."));
-        return new AuthResponse(member.getId(), member.getEmail(), member.getFirstName(), member.getLastName());
+        return new AuthResponse(member.getId(), member.getEmail(), member.getFirstName(), member.getLastName(),
+                member.getAssessmentSkippedAt() != null);
     }
 
     private static ApiException accountConflict() {

@@ -4,6 +4,22 @@
   border-bottom: 1px solid var(--ion-color-light-shade);
 }
 
+.assessment-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.assessment-header p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.assessment-header ion-button {
+  flex-shrink: 0;
+}
+
 .assessment-actions {
   display: flex;
   justify-content: space-between;

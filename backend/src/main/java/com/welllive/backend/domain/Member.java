@@ -39,6 +39,10 @@ public class Member {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    // Null until the member skips the assessment. A completed assessment takes precedence.
+    @Column(name = "assessment_skipped_at")
+    private Instant assessmentSkippedAt;
+
     protected Member() {
     }
 
@@ -78,4 +82,13 @@ public class Member {
     public String getFirstName() { return firstName; }
 
     public String getLastName() { return lastName; }
+
+    public Instant getAssessmentSkippedAt() { return assessmentSkippedAt; }
+
+    /** Keeps the first skip time when the member skips again. */
+    public void skipAssessment(Instant skippedAt) {
+        if (assessmentSkippedAt == null) {
+            assessmentSkippedAt = skippedAt;
+        }
+    }
 }
