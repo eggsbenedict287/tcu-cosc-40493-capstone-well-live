@@ -34,14 +34,42 @@ section headings and item wording. The response semantics, collection
 policy and exact disclosure text still require review against the cited
 use case before the design is approved.
 
-The backend handles assessment completion only; skip/leave behavior remains
-on the frontend and creates no row. It does not implement personalization,
-assessment updates or questionnaire administration.
+The original proving slice covered assessment completion. The integrated client
+also supports viewing and updating saved answers and organizing articles from
+the saved assessment. See the questionnaire navigation below for its UI behavior.
+
+### Questionnaire navigation in the integrated client
+
+The [Ionic React client](../../frontend-ionic/src/pages/Home.tsx) displays the
+explanation from the form before a first assessment. The [page breaks](../../frontend-ionic/src/assessmentPages.ts)
+refer to stable item IDs within each server-defined section. They apply to
+presentation only. The integrated form is version 2. The section heading and
+position within that section appear on each question page.
+
+Continue validates the complete section on its last page. A member can also
+edit a particular page from review and validate that section to return directly
+to review. A field-specific validation error opens the affected page and
+identifies the question. Back and page changes retain the draft in memory.
+Review, submission and updates use the existing item and section identifiers.
+Client review of the disclosure text remains open.
+
+The shared header displays the Well Live wordmark. Its sign-out action follows
+the existing session and assessment-editing controls. Article content and topic
+matching still await team review.
+
+Height accepts direct entry and provides a conversion preview using 2.54 cm per
+inch. The optional picker focuses a nearby whole inch and applies a choice only
+after confirmation. It uses the selected unit, or inches when none is selected.
+On a unit switch, an exactly representable conversion becomes the draft value.
+When the target unit exceeds the API's precision or numeric range, the client
+shows the converted value and identifies the original measurement that will be
+saved. Editing the numeric field explicitly replaces that measurement in the
+displayed unit. See the [Height control](../../frontend-ionic/src/components/HeightField.tsx).
 
 ## Components & classes
 
-The backend paths below are implemented. The frontend remains a separate
-client; its current branch is not part of this source tree.
+The backend paths below are implemented. The integrated frontend lives in
+[frontend-ionic](../../frontend-ionic/).
 
 ```mermaid
 classDiagram
@@ -78,7 +106,7 @@ classDiagram
 | `backend/src/main/java/com/welllive/backend/assessment/AssessmentController.java` | Implemented | Form, section-validation and completion routes |
 | `backend/src/main/java/com/welllive/backend/assessment/AssessmentService.java` | Implemented | Validation, normalization, member ownership, retry reconciliation and atomic completion |
 | `backend/src/main/java/com/welllive/backend/repository/AssessmentRepository.java` | Implemented | Assessment persistence; one row per member is enforced by the database |
-| `backend/src/main/java/com/welllive/backend/assessment/AssessmentDefinition.java` | Implemented | Fixed version 1 questionnaire and stable question IDs |
+| `backend/src/main/java/com/welllive/backend/assessment/AssessmentDefinition.java` | Implemented | Fixed version 2 questionnaire and stable question IDs |
 | `backend/src/main/java/com/welllive/backend/auth/` | Implemented | Member registration, session authentication and current-member identity |
 | `backend/src/main/java/com/welllive/backend/security/AssessmentAnswerProtector.java` | Implemented | AES-GCM answer encryption using a key configured outside the database |
 
@@ -172,7 +200,7 @@ unanswered items exactly as the confirmation summary does.
 Validation rules belong in the use case's Associated Information.
 The API enforces those rules on the server, including on final save.
 
-The fixed questionnaire version is `1`. Reject any other submitted
+The integrated questionnaire version is `2`. Reject any other submitted
 version without saving. Retain pending answers and explain that the
 form must be reloaded; do not silently discard them.
 
@@ -286,8 +314,9 @@ The answer-protection unit test is in
 They cover authentication, CSRF, fixed form delivery, section validation,
 protected persistence, version and value rejection, idempotent retry and
 concurrent identical submissions. Run the tests with
-`mvn -f backend/pom.xml test`. UI-only behaviors remain to be tested with the
-frontend.
+`mvn -f backend/pom.xml test`. The [questionnaire component tests](../../frontend-ionic/src/pages/Home.test.tsx)
+exercise draft navigation, validation routing, review, cancellation, and saved edits.
+The [height conversion tests](../../frontend-ionic/src/height.test.ts) cover precision and units.
 
 ## Changes to the architecture-of-record
 

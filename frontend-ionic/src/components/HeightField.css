@@ -1,0 +1,41 @@
+.wl-height-preview { margin: .65rem 0; color: #214d40; font-weight: 600; }
+.wl-height-note { margin: .5rem 0; font-size: .95rem; }
+#question-height > button { margin-top: .5rem; }
+.wl-height-modal {
+  --width: min(27rem, calc(100% - 1.5rem));
+  --height: min(32rem, calc(100% - 2rem));
+  --border-radius: 1rem;
+  --background: #fbfdfb;
+  color-scheme: light;
+}
+.wl-height-picker {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: .65rem;
+  height: 100%;
+  padding: clamp(.85rem, 3vw, 1.4rem);
+  color: #193c36;
+  background: #fbfdfb;
+}
+.wl-height-picker h2, .wl-height-picker p { margin: 0; }
+.wl-height-picker p { line-height: 1.5; }
+.wl-height-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: .25rem;
+  border: 1px solid #8ca395;
+  border-radius: .55rem;
+  background: white;
+}
+.wl-height-list label {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 44px;
+  padding: .4rem .6rem;
+  cursor: pointer;
+}
+.wl-height-list input { accent-color: #245e4c; }
+.wl-height-list label:focus-within { outline: 2px solid #2768a4; outline-offset: -2px; background: #edf5ef; }
+.wl-height-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+.wl-height-actions button:disabled { background: #e2e9e4; border-color: #9bab9e; color: #516158; cursor: default; }

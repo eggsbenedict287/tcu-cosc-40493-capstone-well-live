@@ -25,7 +25,6 @@ const ArticleLibrary: React.FC<Props> = ({ answers }) => {
 
   return (
     <section className="wl-library" aria-label="Wellness article library">
-      <p className="wl-library__notice">Demo library · Content and topic matching awaiting team review</p>
       {selected ? (
         <article className="wl-reader">
           <button className="wl-button wl-button--outline" type="button" onClick={() => setSelected(null)}>

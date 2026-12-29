@@ -21,7 +21,7 @@ const SavedAssessmentView: React.FC<Props> = ({ saved, form, onEdit, busy }) => 
               <div className="wl-saved-answer" key={item.id}>
                 <dt>{item.question}</dt>
                 <dd>{displayAnswer(item, saved.answers[item.id])}
-                  {saved.answers[item.id]?.followUpText && <p>{item.followUpPrompt}: {saved.answers[item.id].followUpText}</p>}
+                  {saved.answers[item.id]?.followUpText && <p>{item.followUpPrompt ?? 'Please specify'}: {saved.answers[item.id].followUpText}</p>}
                 </dd>
               </div>
             ))}

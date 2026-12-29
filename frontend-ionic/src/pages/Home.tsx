@@ -3,18 +3,9 @@ import {
   IonButton,
   IonContent,
   IonHeader,
-  IonInput,
-  IonItem,
-  IonLabel,
   IonLoading,
   IonPage,
-  IonRadio,
-  IonRadioGroup,
-  IonSelect,
-  IonSelectOption,
   IonText,
-  IonTextarea,
-  IonTitle,
   IonToolbar,
 } from '@ionic/react';
 import {
@@ -36,6 +27,8 @@ import {
   validateSection,
 } from '../api';
 import './Home.css';
+import { assessmentPages } from '../assessmentPages';
+import AssessmentQuestion from '../components/AssessmentQuestion';
 import ArticleLibrary from '../components/ArticleLibrary';
 import { loadMemberHome } from '../memberHome';
 import MemberSidebar, { DashboardView } from '../components/MemberSidebar';
@@ -70,7 +63,7 @@ function answerForItem(item: AssessmentItem, answer?: Answers[string]): Answers[
     return {
       status: answer.status,
       ...(answer.status === 'OTHER' && answer.value ? { value: answer.value } : {}),
-      ...(answer.status === 'CONCERN' && answer.followUpText ? { followUpText: answer.followUpText } : {}),
+      ...(answer.status === 'CONCERN' && item.followUpPrompt && answer.followUpText ? { followUpText: answer.followUpText } : {}),
     };
   }
   if (item.inputType === 'SELECT') {
@@ -115,7 +108,9 @@ const Home: React.FC = () => {
   const [form, setForm] = useState<AssessmentForm | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [sectionFollowUps, setSectionFollowUps] = useState<Record<string, string>>({});
-  const [sectionIndex, setSectionIndex] = useState(0);
+  const [pageIndex, setPageIndex] = useState(-1); // The introduction precedes the first question page.
+  const [returnToReview, setReturnToReview] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [reviewing, setReviewing] = useState(false);
   const [completedAt, setCompletedAt] = useState<string | null>(null);
   const [showWelcome, setShowWelcome] = useState(false);
@@ -130,13 +125,19 @@ const Home: React.FC = () => {
   const [restoreFailed, setRestoreFailed] = useState(false);
   const contentRef = useRef<HTMLIonContentElement>(null);
   const [registerMode, setRegisterMode] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [busy, setBusy] = useState(false);
   const [initializing, setInitializing] = useState(true);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const submissionId = useRef(createSubmissionId());
 
-  const currentSection = form?.sections[sectionIndex];
+  const pages = useMemo(() => assessmentPages(form?.sections ?? []), [form]);
+  const page = pages[pageIndex];
+  const currentSection = page?.section;
+  const showQuestionnaire = Boolean(member && form && (!completedAt || editingAssessment));
+  const validationTarget = Object.keys(fieldErrors).map(field => field.split('.')[1])
+    .find(id => page?.items.some(item => item.id === id) || currentSection?.id === id);
   const hasFamilyConcern = useMemo(() => {
     const familySection = form?.sections.find((section) => section.id === 'family_relationship_concerns');
     return Boolean(familySection?.items.some((item) => answers[item.id]?.status === 'CONCERN'));
@@ -157,7 +158,8 @@ const Home: React.FC = () => {
     setCompletedAt(null);
     setShowWelcome(false);
     setReviewing(false);
-    setSectionIndex(0);
+    setPageIndex(-1);
+    setReturnToReview(false);
     setWelcomeName([currentMember.firstName, currentMember.lastName].filter(Boolean).join(' '));
     submissionId.current = createSubmissionId();
     try {
@@ -215,10 +217,17 @@ const Home: React.FC = () => {
     const content = contentRef.current;
     if (initializing || !content) return;
     const frame = requestAnimationFrame(() => {
-      void content.scrollToTop(0).catch(() => undefined);
+      const target = validationTarget && document.getElementById('question-' + validationTarget);
+      if (target) {
+        target.focus();
+        target.scrollIntoView?.({ block: 'center' });
+      } else {
+        void content.scrollToTop(0).catch(() => undefined);
+        heading.current?.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [sectionIndex, reviewing, completedAt, showWelcome, initializing, restoring, registerMode, dashboardView, editingAssessment]);
+  }, [pageIndex, validationTarget, reviewing, completedAt, showWelcome, initializing, restoring, registerMode, dashboardView, editingAssessment]);
 
   const clearErrors = () => {
     setError('');
@@ -273,6 +282,7 @@ const Home: React.FC = () => {
 
   const handleLogout = async () => {
     clearErrors();
+    setSigningOut(true);
     setBusy(true);
     try {
       await logout();
@@ -286,7 +296,8 @@ const Home: React.FC = () => {
       setForm(null);
       setAnswers({});
       setSectionFollowUps({});
-      setSectionIndex(0);
+      setPageIndex(-1);
+      setReturnToReview(false);
       setReviewing(false);
       setCompletedAt(null);
       setShowWelcome(false);
@@ -295,6 +306,7 @@ const Home: React.FC = () => {
     } catch (requestError) {
       handleError(requestError);
     } finally {
+      setSigningOut(false);
       setBusy(false);
     }
   };
@@ -326,7 +338,8 @@ const Home: React.FC = () => {
     setNotice('');
     setAnswers(savedAssessment.answers);
     setSectionFollowUps(savedAssessment.sectionFollowUps ?? {});
-    setSectionIndex(0);
+    setPageIndex(0);
+    setReturnToReview(false);
     setReviewing(false);
     setConfirmClearAll(false);
     updateId.current = createSubmissionId();
@@ -339,13 +352,14 @@ const Home: React.FC = () => {
     setSectionFollowUps(savedAssessment.sectionFollowUps ?? {});
     setEditingAssessment(false);
     setReviewing(false);
-    setSectionIndex(0);
+    setPageIndex(-1);
+    setReturnToReview(false);
     setConfirmClearAll(false);
     clearErrors();
     setDashboardView('assessment');
   };
 
-    const clearingAll = editingAssessment && savedAssessment !== null
+  const clearingAll = editingAssessment && savedAssessment !== null
     && hasDisclosedAnswers(savedAssessment.answers)
     && !hasDisclosedAnswers(answers)
     && !(hasFamilyConcern && Object.values(sectionFollowUps).some((value) => value.trim()));
@@ -354,34 +368,59 @@ const Home: React.FC = () => {
     setAnswers((current) => ({ ...current, [itemId]: answer }));
   };
 
-  const currentFollowUps = (): Record<string, string> => {
-    if (currentSection?.id !== 'family_relationship_concerns' || !hasFamilyConcern) {
-      return {};
-    }
-    const text = sectionFollowUps[currentSection.id]?.trim();
-    return text ? { [currentSection.id]: text } : {};
+  const familyText = hasFamilyConcern ? sectionFollowUps.family_relationship_concerns?.trim() : '';
+  const applicableFollowUps: Record<string, string> = familyText ? { family_relationship_concerns: familyText } : {};
+
+  const editReviewPage = (index: number) => {
+    clearErrors();
+    setPageIndex(index);
+    setReturnToReview(true);
+    setReviewing(false);
   };
+
+  const handleAssessmentError = (requestError: unknown) => {
+    handleError(requestError);
+    if (!(requestError instanceof ApiError)) return;
+    const fields = Object.keys(requestError.fieldErrors);
+    const index = pages.findIndex(candidate => fields.some(field => {
+      const [group, id] = field.split('.');
+      if (group === 'sectionFollowUps') return candidate.section.id === id && candidate.number === candidate.total;
+      return group === 'answers' && candidate.items.some(item => item.id === id);
+    }));
+    if (index >= 0) {
+      if (reviewing) setReturnToReview(true);
+      setReviewing(false);
+      setPageIndex(index);
+    }
+  };
+
+  const errorsFor = (prefix: string) => Object.entries(fieldErrors)
+    .filter(([key]) => key === prefix || key.startsWith(prefix + '.')).map(([, message]) => message);
 
   const continueSection = async () => {
     if (!form || !currentSection) {
       return;
     }
     clearErrors();
+    if (page.number < page.total && !returnToReview) {
+      setPageIndex(pageIndex + 1);
+      return;
+    }
     setBusy(true);
     try {
       await validateSection(
         form.version,
         currentSection.id,
         sectionAnswers(currentSection, answers),
-        currentFollowUps(),
+        currentSection.id === 'family_relationship_concerns' ? applicableFollowUps : {},
       );
-      if (sectionIndex < form.sections.length - 1) {
-        setSectionIndex((index) => index + 1);
+      if (pageIndex < pages.length - 1 && !returnToReview) {
+        setPageIndex(pageIndex + 1);
       } else {
         setReviewing(true);
       }
     } catch (requestError) {
-      handleError(requestError);
+      handleAssessmentError(requestError);
     } finally {
       setBusy(false);
     }
@@ -393,11 +432,6 @@ const Home: React.FC = () => {
     }
     clearErrors();
     setBusy(true);
-    const familyFollowUp = form.sections.find((section) => section.id === 'family_relationship_concerns');
-    const rawFamilyFollowUp = familyFollowUp ? sectionFollowUps[familyFollowUp.id]?.trim() : '';
-    const followUps = rawFamilyFollowUp && hasFamilyConcern && familyFollowUp
-      ? { [familyFollowUp.id]: rawFamilyFollowUp }
-      : {};
     try {
       if (editingAssessment && savedAssessment) {
         if (clearingAll && !confirmClearAll) {
@@ -405,7 +439,7 @@ const Home: React.FC = () => {
           return;
         }
         const saved = await updateAssessment(form.version, updateId.current, savedAssessment.revision ?? 0,
-          allAnswers(form, answers), followUps, confirmClearAll);
+          allAnswers(form, answers), applicableFollowUps, confirmClearAll);
         setSavedAssessment(saved);
         setAnswers(saved.answers);
         setSectionFollowUps(saved.sectionFollowUps ?? {});
@@ -416,178 +450,46 @@ const Home: React.FC = () => {
         setDashboardView('assessment');
         setNotice('Your assessment changes were saved. Your articles now use the updated answers.');
       } else {
-        const response = await submitAssessment(form.version, submissionId.current, allAnswers(form, answers), followUps);
+        const response = await submitAssessment(form.version, submissionId.current, allAnswers(form, answers), applicableFollowUps);
         setCompletedAt(response.completedAt);
         setSavedAssessment({ formVersion: form.version, completedAt: response.completedAt,
-          updatedAt: response.completedAt, revision: 0, answers: allAnswers(form, answers), sectionFollowUps: followUps });
+          updatedAt: response.completedAt, revision: 0, answers: allAnswers(form, answers), sectionFollowUps: applicableFollowUps });
       }
     } catch (requestError) {
-      handleError(requestError);
+      handleAssessmentError(requestError);
     } finally {
       setBusy(false);
     }
   };
 
-  const renderQuestion = (item: AssessmentItem) => {
-    const answer = answers[item.id];
-    if (item.inputType === 'CONCERN') {
-      return (
-        <div key={item.id} className="assessment-question">
-          <IonItem lines="none">
-            <IonLabel className="ion-text-wrap">{item.question}</IonLabel>
-          </IonItem>
-          <IonRadioGroup
-            aria-label={item.question}
-            value={answer?.status}
-            onIonChange={(event) => {
-              const status = event.detail.value as Answers[string]['status'];
-              updateAnswer(item.id, {
-                status,
-                ...(status === 'OTHER' && answer?.value ? { value: answer.value } : {}),
-                ...(status === 'CONCERN' && answer?.followUpText
-                  ? { followUpText: answer.followUpText }
-                  : {}),
-              });
-            }}
-          >
-            {item.options.map((option) => (
-              <IonItem key={option.value}>
-                <IonRadio value={option.value}>{option.label}</IonRadio>
-              </IonItem>
-            ))}
-          </IonRadioGroup>
-          {answer?.status === 'OTHER' && (
-            <IonItem>
-              <IonLabel position="stacked">Short answer</IonLabel>
-              <IonTextarea
-                maxlength={500}
-                value={answer.value ?? ''}
-                onIonInput={(event) =>
-                  updateAnswer(item.id, { ...answer, value: String(event.detail.value ?? '') })
-                }
-              />
-            </IonItem>
-          )}
-          {answer?.status === 'CONCERN' && item.followUpPrompt && (
-            <IonItem>
-              <IonLabel position="stacked">{item.followUpPrompt} (optional)</IonLabel>
-              <IonTextarea
-                maxlength={500}
-                value={answer.followUpText ?? ''}
-                onIonInput={(event) =>
-                  updateAnswer(item.id, {
-                    ...answer,
-                    followUpText: String(event.detail.value ?? ''),
-                  })
-                }
-              />
-            </IonItem>
-          )}
-        </div>
-      );
-    }
-
-    if (item.inputType === 'SELECT') {
-      return (
-        <div key={item.id} className="assessment-question">
-          <IonItem>
-            <IonLabel position="stacked">{item.question}</IonLabel>
-            <IonSelect
-              value={answer?.value}
-              placeholder="Select an option"
-              onIonChange={(event) =>
-                updateAnswer(item.id, {
-                  value: event.detail.value,
-                  ...(event.detail.value === 'OTHER' && answer?.followUpText
-                    ? { followUpText: answer.followUpText }
-                    : {}),
-                })
-              }
-            >
-              {item.options.map((option) => (
-                <IonSelectOption key={option.value} value={option.value}>
-                  {option.label}
-                </IonSelectOption>
-              ))}
-            </IonSelect>
-          </IonItem>
-          {item.options.some((option) => option.value === answer?.value && option.requiresShortAnswer) && (
-            <IonItem>
-              <IonLabel position="stacked">Please specify (required)</IonLabel>
-              <IonTextarea
-                maxlength={500}
-                value={answer?.followUpText ?? ''}
-                onIonInput={(event) =>
-                  updateAnswer(item.id, {
-                    ...answer,
-                    value: answer?.value,
-                    followUpText: String(event.detail.value ?? ''),
-                  })
-                }
-              />
-            </IonItem>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div key={item.id} className="assessment-question">
-        <IonItem>
-          <IonLabel position="stacked">{item.question}</IonLabel>
-          <IonInput
-            type={item.inputType === 'TEXT' ? 'text' : 'number'}
-            inputMode={item.inputType === 'TEXT' ? 'text' : 'decimal'}
-            min={item.inputType === 'INTEGER' ? 0 : undefined}
-            max={item.inputType === 'INTEGER' ? 150 : undefined}
-            step={item.inputType === 'INTEGER' ? '1' : 'any'}
-            value={answer?.value ?? ''}
-            onIonInput={(event) =>
-              updateAnswer(item.id, { ...answer, value: String(event.detail.value ?? '') })
-            }
-          />
-        </IonItem>
-        {item.inputType === 'NUMBER' && (
-          <IonItem>
-            <IonLabel position="stacked">Unit</IonLabel>
-            <IonSelect
-              value={answer?.unit}
-              placeholder="Select a unit"
-              onIonChange={(event) =>
-                updateAnswer(item.id, { ...answer, unit: event.detail.value })
-              }
-            >
-              {item.units.map((unit) => (
-                <IonSelectOption key={unit} value={unit}>{unit}</IonSelectOption>
-              ))}
-            </IonSelect>
-          </IonItem>
-        )}
-      </div>
-    );
-  };
-
   if (initializing) {
-    return <IonLoading isOpen message="Connecting to Well Live..." />;
+    return (
+      <IonPage>
+        <IonContent className="ion-padding"><p role="status">Connecting to Well Live...</p></IonContent>
+      </IonPage>
+    );
   }
 
   return (
     <IonPage>
-      <IonHeader>
+      <IonHeader className="ion-no-border wl-header">
         <IonToolbar>
-          <IonTitle>Well Live</IonTitle>
-          {member && (!completedAt || !showWelcome || editingAssessment) && (
-            <IonButton slot="end" fill="clear" onClick={handleLogout} disabled={busy || restoring || editingAssessment}>
-              Sign out
-            </IonButton>
-          )}
+          <div className="wl-header-row">
+            <span className="wl-wordmark"><span aria-hidden="true" className="wl-leaves" />Well Live</span>
+            {member && (!completedAt || !showWelcome || editingAssessment) && (
+              <button type="button" className="wl-header-signout" onClick={handleLogout}
+                disabled={busy || restoring || editingAssessment} aria-busy={signingOut}>
+                {signingOut ? 'Signing out…' : 'Sign out'}
+              </button>
+            )}
+          </div>
         </IonToolbar>
       </IonHeader>
       <IonContent ref={contentRef} className={member ? 'ion-padding' : 'wl-auth-content'}>
         {member && error && (
           <IonText color="danger">
             <p role="alert">{error}</p>
-            {Object.entries(fieldErrors).length > 0 && (
+            {!validationTarget && Object.entries(fieldErrors).length > 0 && (
               <ul>
                 {Object.entries(fieldErrors).map(([field, message]) => (
                   <li key={field}>{field}: {message}</li>
@@ -616,44 +518,44 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && !restoring && !restoreFailed && form && (!completedAt || editingAssessment) && !reviewing && currentSection && (
-          <section>
-            <p>{member.email}</p>
-            <h2>{currentSection.title}</h2>
-            <p>{form.explanation}</p>
-            <p>Section {sectionIndex + 1} of {form.sections.length}. Questions are optional.</p>
-            {currentSection.items.map(renderQuestion)}
-            {currentSection.id === 'family_relationship_concerns' && hasFamilyConcern && (
-              <IonItem>
-                <IonLabel position="stacked">
-                  {currentSection.followUpPrompt ?? 'Specify concern'} (optional)
-                </IonLabel>
-                <IonTextarea
-                  maxlength={500}
-                  value={sectionFollowUps[currentSection.id] ?? ''}
-                  onIonInput={(event) =>
-                    setSectionFollowUps((current) => ({
-                      ...current,
-                      [currentSection.id]: String(event.detail.value ?? ''),
-                    }))
-                  }
-                />
-              </IonItem>
+        {showQuestionnaire && form && !reviewing && (
+          <section className="assessment-panel">
+            {!page ? (
+              <>
+                <h1 ref={heading} tabIndex={-1}>Health assessment</h1>
+                <p>{form.explanation}</p>
+                <button className="wl-button" disabled={busy} onClick={() => setPageIndex(0)}>Begin assessment</button>
+              </>
+            ) : (
+              <>
+                <p className="assessment-position" id="assessment-position">
+                  Section {page.sectionIndex + 1} of {form.sections.length} / Page {page.number} of {page.total} in this section
+                </p>
+                <h1 ref={heading} tabIndex={-1} aria-describedby="assessment-position">{page.section.title}</h1>
+                <p>Every question is optional. Leave a question unanswered to skip it.</p>
+                {page.items.map(item => (
+                  <AssessmentQuestion key={item.id} item={item} answer={answers[item.id]} disabled={busy}
+                    errors={errorsFor('answers.' + item.id)} onChange={updateAnswer} />
+                ))}
+                {page.section.id === 'family_relationship_concerns' && hasFamilyConcern && page.number === page.total && (
+                  <fieldset className="assessment-card" disabled={busy} id={'question-' + page.section.id} tabIndex={-1}
+                    aria-describedby="family-error">
+                    <legend>{page.section.followUpPrompt}</legend>
+                    <textarea autoComplete="off" aria-label={page.section.followUpPrompt ?? 'Specify concern'} maxLength={500}
+                      aria-describedby="family-error" rows={2} value={sectionFollowUps[page.section.id] ?? ''}
+                      onChange={event => setSectionFollowUps({ ...sectionFollowUps, [page.section.id]: event.target.value })} />
+                    <span id="family-error" className="assessment-error">{errorsFor('sectionFollowUps.' + page.section.id).join(' ')}</span>
+                  </fieldset>
+                )}
+                <div className="assessment-actions">
+                  <button className="wl-button wl-button--outline" disabled={busy || (editingAssessment && pageIndex === 0)}
+                    onClick={() => { clearErrors(); setReturnToReview(false); setPageIndex(pageIndex - 1); }}>Back</button>
+                  <button className="wl-button" disabled={busy} onClick={continueSection}>
+                    {returnToReview ? 'Return to review' : pageIndex === pages.length - 1 ? 'Review answers' : 'Continue'}
+                  </button>
+                </div>
+              </>
             )}
-            <div className="assessment-actions">
-              {sectionIndex > 0 && (
-                <IonButton
-                  fill="outline"
-                  disabled={busy}
-                  onClick={() => setSectionIndex((index) => index - 1)}
-                >
-                  Back
-                </IonButton>
-              )}
-              <IonButton onClick={continueSection} disabled={busy}>
-                {sectionIndex === form.sections.length - 1 ? 'Review answers' : 'Continue'}
-              </IonButton>
-            </div>
           </section>
         )}
 
@@ -674,53 +576,58 @@ const Home: React.FC = () => {
         )}
 
         {member && form && reviewing && (!completedAt || editingAssessment) && (
-          <section>
-            <h2>Review your answers</h2>
-            <p>{form.explanation}</p>
-            {form.sections.map((section) => (
-              <div key={section.id}>
-                <h3>{section.title}</h3>
-                {section.items.map((item) => (
-                  <IonItem key={item.id}>
-                    <IonLabel className="ion-text-wrap">
-                      <strong>{item.question}</strong>
-                      <p>{displayAnswer(item, answers[item.id])}</p>
-                      {answers[item.id]?.followUpText && (
-                        <p>{item.followUpPrompt}: {answers[item.id]?.followUpText}</p>
-                      )}
-                    </IonLabel>
-                  </IonItem>
-                ))}
-                {section.id === 'family_relationship_concerns' && sectionFollowUps[section.id] && (
-                  <IonItem>
-                    <IonLabel className="ion-text-wrap">
-                      <strong>{section.followUpPrompt ?? 'Specify concern'}</strong>
-                      <p>{sectionFollowUps[section.id]}</p>
-                    </IonLabel>
-                  </IonItem>
-                )}
-              </div>
-            ))}
+          <section className="assessment-panel">
+            <h1 ref={heading} tabIndex={-1}>Review your answers</h1>
+            <p>Open a section to check or edit your answers before saving.</p>
+            <div className="wl-saved-sections">
+              {form.sections.map(section => (
+                <details key={section.id}>
+                  <summary>{section.title}</summary>
+                  {pages.map((entry, index) => entry.section.id === section.id && (
+                    <div key={index} className="assessment-review-page">
+                      <button className="wl-button wl-button--outline" disabled={busy}
+                        aria-label={'Edit ' + section.title + ', page ' + entry.number}
+                        onClick={() => editReviewPage(index)}>Edit page {entry.number}</button>
+                      <dl>
+                        {entry.items.map(item => {
+                          const answer = answerForItem(item, answers[item.id]);
+                          return (
+                            <div className="wl-saved-answer" key={item.id}>
+                              <dt>{item.question}</dt>
+                              <dd>{displayAnswer(item, answer)}
+                                {answer?.followUpText && <p>{item.followUpPrompt ?? 'Please specify'}: {answer.followUpText}</p>}
+                              </dd>
+                            </div>
+                          );
+                        })}
+                      </dl>
+                    </div>
+                  ))}
+                  {applicableFollowUps[section.id] && (
+                    <p>{section.followUpPrompt}: {applicableFollowUps[section.id]}</p>
+                  )}
+                </details>
+              ))}
+            </div>
             {clearingAll && (
               <div className="wl-clear-confirmation">
-                <label><input type="checkbox" checked={confirmClearAll}
+                <label><input type="checkbox" disabled={busy} checked={confirmClearAll}
                   onChange={(event) => setConfirmClearAll(event.target.checked)} />
                   I confirm that all previously saved answers will be removed and my articles will return to general content.
                 </label>
               </div>
             )}
             <div className="assessment-actions">
-              <IonButton fill="outline" disabled={busy} onClick={() => setReviewing(false)}>
-                Back to answers
-              </IonButton>
-              <IonButton disabled={busy || (clearingAll && !confirmClearAll)} onClick={submit}>
+              <button className="wl-button wl-button--outline" disabled={busy}
+                onClick={() => { clearErrors(); setReturnToReview(false); setReviewing(false); }}>Back to answers</button>
+              <button className="wl-button" disabled={busy || (clearingAll && !confirmClearAll)} onClick={submit}>
                 {editingAssessment ? 'Save changes' : 'Submit assessment'}
-              </IonButton>
+              </button>
             </div>
           </section>
         )}
 
-                {completedAt && !showWelcome && !editingAssessment && (
+        {completedAt && !showWelcome && !editingAssessment && (
           <section>
             <h2>Assessment submitted</h2>
             <p>Your assessment was saved successfully.</p>
@@ -742,7 +649,7 @@ const Home: React.FC = () => {
                     <h1 id="welcome-heading">{welcomeName.trim() ? `Welcome, ${welcomeName.trim()}!` : 'Welcome to Well Live'}</h1>
                     <p>Your space for wellness education and support.</p>
                   </section>
-                  <ArticleLibrary answers={savedAssessment?.answers ?? answers} />
+                  <ArticleLibrary answers={savedAssessment?.answers ?? {}} />
                 </>
               )}
               {dashboardView === 'profile' && (
@@ -767,7 +674,7 @@ const Home: React.FC = () => {
           </div>
         )}
       </IonContent>
-      <IonLoading isOpen={busy || restoring} message={restoring ? 'Restoring your account...' : 'Please wait...'} />
+      <IonLoading isOpen={restoring || (busy && !showQuestionnaire)} message={restoring ? 'Restoring your account...' : 'Please wait...'} />
     </IonPage>
   );
 };
