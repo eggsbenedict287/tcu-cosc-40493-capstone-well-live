@@ -211,6 +211,7 @@ The primary MVP use cases are:
 - `UC-ACC-sign-in`: Sign in
 - `UC-ACC-complete-assessment`: Complete the health and wellness assessment
 - `UC-ACC-update-assessment`: Update assessment answers
+- `UC-ACC-set-display-identity`: Choose how my identity is displayed
 - `UC-ACC-delete-account`: Delete an account and personal data
 - `UC-CON-browse-feed`: Browse the educational feed
 - `UC-CON-search-content`: Search or filter educational content
@@ -346,8 +347,11 @@ _[Each entity's fields, with data type, allowed values, defaults, and validation
 | Member | email | String | Yes | Valid email format and unique | Visible only to the member and authorized administrators |
 | Member | password hash | String | Yes | Stored as a salted hash; never displayed | Never shown or logged |
 | Member | account status | Enum | Yes | Active, disabled, pending deletion, deleted | Internal use |
-| Member | display mode | Enum | Yes | Anonymous or named | Controlled by the member |
-| Member | display name | String | Conditional | Required when named; length and uniqueness rules TBD | Visible to community members |
+| Member | username | String | New accounts | 3–30 ASCII letters, digits or underscores. Unique, stored lowercase | Private login identifier |
+| Member | first and last names | String | New accounts | Up to 100 characters each | Private account information |
+| Member | anonymous handle | String | Yes | Unique, generated independently of account details | Presented in anonymous mode |
+| Member | display mode | Enum | Yes | Anonymous by default or named by explicit choice | Controlled by the member |
+| Member | display name | String | Conditional | 1–40 Unicode code points after trimming. Unique across named members by NFC normalization and lowercase comparison. See display-identity use case extension 4a | Presented only in named mode. Cleared on saving anonymous mode |
 | Assessment | wellness interests | Set of Topic | No | Values must come from the approved topic list | Member only |
 | Assessment | health goals | Set/Text | No | Approved choices and optional “Other” text | Sensitive; member only |
 | Assessment | health history | Set/Text | No | Approved choices and optional “Other” text | Sensitive; encrypted and member only |

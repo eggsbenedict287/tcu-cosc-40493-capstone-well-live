@@ -210,6 +210,7 @@ class AssessmentApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
+                                  "username": "test_member",
                                   "firstName": "Test",
                                   "lastName": "Member",
                                   "email": "csrf@example.test",
@@ -349,6 +350,7 @@ class AssessmentApiIntegrationTest {
     private MockHttpSession registerMember() throws Exception {
         String request = """
                 {
+                  "username": "test_member",
                   "firstName": "Test",
                   "lastName": "Member",
                   "email": "%s",

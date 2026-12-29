@@ -45,7 +45,7 @@ jest.mock('@ionic/react', () => {
   };
 });
 
-const member = { memberId: 'member', email: 'member@example.test', firstName: 'Elijah', lastName: 'Johnston' };
+const member = { identity: { mode: 'ANONYMOUS' as const, anonymousHandle: 'Anonymous test' }, memberId: 'member', email: 'member@example.test', firstName: 'Elijah', lastName: 'Johnston' };
 const form = { version: 1, explanation: 'Optional', sections: [
   { id: 'first', title: 'First section', items: [] },
   { id: 'second', title: 'Second section', items: [] },
@@ -103,7 +103,8 @@ test('failed restoration offers retry and never displays a new questionnaire', a
 test('first and last name are requested only when creating an account', async () => {
   (getCurrentMember as jest.Mock).mockResolvedValue(null);
   render(<Home />);
-  await screen.findByRole('heading', { name: 'Sign in' });
+  await screen.findByRole('heading', { name: 'Create your account' });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in instead' }));
   expect(screen.queryByLabelText('First name')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
   expect(screen.getByLabelText('First name')).toBeRequired();
@@ -113,8 +114,9 @@ test('first and last name are requested only when creating an account', async ()
 test('switching authentication screens discards credentials in both directions', async () => {
   (getCurrentMember as jest.Mock).mockResolvedValue(null);
   const { container } = render(<Home />);
-  await screen.findByRole('heading', { name: 'Sign in' });
-  const email = () => container.querySelector('input[type="email"]') as HTMLInputElement;
+  await screen.findByRole('heading', { name: 'Create your account' });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in instead' }));
+  const email = () => container.querySelector('input[id$="-email"]') as HTMLInputElement;
   const password = () => container.querySelector('input[type="password"]') as HTMLInputElement;
   fireEvent.change(email(), { target: { value: 'signin@example.test' } });
   fireEvent.change(password(), { target: { value: 'first-secret' } });
@@ -135,8 +137,9 @@ test('signing out remounts an empty sign-in form', async () => {
   (logout as jest.Mock).mockReturnValueOnce(new Promise<void>(resolve => { finishLogout = resolve; }));
   (loadMemberHome as jest.Mock).mockResolvedValue({ saved: null, form });
   render(<Home />);
-  await screen.findByRole('heading', { name: 'Sign in' });
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'member@example.test' } });
+  await screen.findByRole('heading', { name: 'Create your account' });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in instead' }));
+  fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'member@example.test' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'private-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   await screen.findByRole('button', { name: 'Begin assessment' });
@@ -149,7 +152,7 @@ test('signing out remounts an empty sign-in form', async () => {
   expect(logout).toHaveBeenCalledTimes(1);
   await act(async () => { finishLogout(); });
   await screen.findByRole('heading', { name: 'Sign in' });
-  expect(screen.getByLabelText('Email')).toHaveValue('');
+  expect(screen.getByLabelText('Username or email')).toHaveValue('');
   expect(screen.getByLabelText('Password')).toHaveValue('');
 });
 
@@ -273,6 +276,28 @@ test('page navigation retains a concern and its follow-up and validates the enti
   expect(validateSection).toHaveBeenCalledWith(1, 'physical_concerns', {
     sensory_reactivity: { status: 'CONCERN', followUpText: 'Example' }, sleep_problems: { status: 'NO_CONCERN' },
   }, {});
+});
+
+test('Profile returns to the same questionnaire page or review with the draft intact', async () => {
+  await beginPagedAssessment();
+  fireEvent.click(screen.getByRole('radio', { name: 'Concern' }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Draft detail' } });
+  await clickButton('Continue');
+  await clickButton('My profile');
+  expect(screen.queryByText('Sleep problems')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'My profile' })).toHaveFocus());
+  await clickButton('Back to assessment');
+  expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument();
+  await clickButton('Back');
+  expect(screen.getByRole('textbox')).toHaveValue('Draft detail');
+  await clickButton('Continue');
+  await clickButton('Continue');
+  await clickButton('Review answers');
+  await clickButton('My profile');
+  expect(screen.queryByRole('heading', { name: 'Review your answers' })).not.toBeInTheDocument();
+  await clickButton('Back to assessment');
+  expect(screen.getByRole('heading', { name: 'Review your answers' })).toBeInTheDocument();
+  expect(submitAssessment).not.toHaveBeenCalled();
 });
 
 test('server validation opens the earlier page and associates the error with its question', async () => {

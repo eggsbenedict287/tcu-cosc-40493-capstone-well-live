@@ -24,7 +24,7 @@
 .wl-auth-submit { display: block; width: 100%; min-height: 50px; padding: 12px 18px; border: 1px solid #245e4c; border-radius: 10px; background: #245e4c; color: #fff; font: inherit; font-weight: 600; font-size: 16px; cursor: pointer; }
 .wl-auth-submit:hover:not(:disabled) { background: #194634; }
 .wl-auth-submit:disabled { opacity: .65; cursor: wait; }
-.wl-auth-switch { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 5px 8px; margin-top: 24px; font-size: 14px; }
+.wl-auth-switch { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: baseline; gap: 5px 8px; margin: 0 0 20px; font-size: 14px; }
 .wl-auth-switch p { margin: 0; color: #52665e; }
 .wl-auth-switch button { min-height: 44px; padding: 4px; background: transparent; color: #245e4c; border: 0; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .wl-auth-switch button:disabled { opacity: .6; cursor: default; }
@@ -38,3 +38,13 @@
   .wl-auth-card { padding: 26px 22px; border-radius: 18px; }
   .wl-auth-name-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+.wl-auth-logo { width: 56px; height: 56px; object-fit: contain; }
+.wl-identity-fields { min-width: 0; margin: 18px 0 24px; padding: 16px; border: 1px solid #b8c8bf; border-radius: 12px; color: #193c36; background: #f6faf7; }
+.wl-identity-fields legend { max-width: 100%; padding: 0 4px; font-weight: 650; }
+.wl-identity-fields p, .wl-auth-field small { line-height: 1.5; }
+.wl-identity-option { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.wl-identity-option input { accent-color: #245e4c; width: 18px; height: 18px; }
+.wl-identity-fields :focus-visible, .wl-profile-identity button:focus-visible { outline: 3px solid #28644f; outline-offset: 3px; }
+.wl-identity-fields .wl-auth-field { margin: 12px 0; }
+.wl-identity-preview { overflow-wrap: anywhere; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid #d2dfd7; }

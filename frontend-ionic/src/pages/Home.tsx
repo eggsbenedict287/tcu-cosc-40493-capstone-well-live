@@ -16,6 +16,7 @@ import {
   AssessmentSection,
   getAssessmentForm,
   getCurrentMember,
+  saveDisplayIdentity,
   getSavedAssessment,
   SavedAssessment,
   updateAssessment,
@@ -35,6 +36,7 @@ import MemberSidebar, { DashboardView } from '../components/MemberSidebar';
 import SavedAssessmentView from '../components/SavedAssessmentView';
 import { displayAnswer, hasDisclosedAnswers } from '../assessmentDisplay';
 import './MemberDashboard.css';
+import ProfileIdentity from '../components/ProfileIdentity';
 import AuthPanel, { AuthValues } from '../components/AuthPanel';
 
 function createSubmissionId(): string {
@@ -124,7 +126,7 @@ const Home: React.FC = () => {
   const [restoring, setRestoring] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const contentRef = useRef<HTMLIonContentElement>(null);
-  const [registerMode, setRegisterMode] = useState(false);
+  const [registerMode, setRegisterMode] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [busy, setBusy] = useState(false);
   const [initializing, setInitializing] = useState(true);
@@ -135,7 +137,7 @@ const Home: React.FC = () => {
   const pages = useMemo(() => assessmentPages(form?.sections ?? []), [form]);
   const page = pages[pageIndex];
   const currentSection = page?.section;
-  const showQuestionnaire = Boolean(member && form && (!completedAt || editingAssessment));
+  const showQuestionnaire = Boolean(member && dashboardView !== 'profile' && form && (!completedAt || editingAssessment));
   const validationTarget = Object.keys(fieldErrors).map(field => field.split('.')[1])
     .find(id => page?.items.some(item => item.id === id) || currentSection?.id === id);
   const hasFamilyConcern = useMemo(() => {
@@ -269,7 +271,7 @@ const Home: React.FC = () => {
     setBusy(true);
     try {
       const authenticatedMember = registerMode
-        ? await register(email, password, ageConfirmed, termsAccepted, firstName, lastName)
+        ? await register(email, password, ageConfirmed, termsAccepted, firstName, lastName, values.username, values.identity)
         : await login(email, password);
       setMember(authenticatedMember);
       await restoreMember(authenticatedMember);
@@ -470,6 +472,34 @@ const Home: React.FC = () => {
     );
   }
 
+  const profilePanel = member && dashboardView === 'profile' && (
+    <section className="wl-account-panel" aria-labelledby="profile-heading">
+      <p className="wl-eyebrow">Your account</p>
+      <h1 ref={heading} tabIndex={-1} id="profile-heading">My profile</h1>
+      <dl className="wl-profile-data">
+        <div><dt>Username</dt><dd>{member.username || 'Sign in with your email'}</dd></div>
+        <div><dt>Name</dt><dd>{welcomeName || 'Not provided'}</dd></div>
+        <div><dt>Email</dt><dd>{member.email}</dd></div>
+        <div><dt>Health assessment</dt><dd>{completedAt ? 'Completed' : (form ? 'In progress' : 'Unavailable')}</dd></div>
+        {completedAt && <div><dt>Last updated</dt><dd>{new Date(savedAssessment?.updatedAt ?? completedAt).toLocaleString()}</dd></div>}
+      </dl>
+      <ProfileIdentity identity={member.identity} busy={busy} onSave={async choice => {
+        setBusy(true);
+        try {
+          const updated = await saveDisplayIdentity(choice);
+          setMember(updated);
+          return updated.identity;
+        } finally {
+          setBusy(false);
+        }
+      }} />
+      <button type="button" className="wl-button" disabled={busy} onClick={() => {
+        if (completedAt) void navigateDashboard('assessment');
+        else setDashboardView('articles');
+      }}>{completedAt ? 'View my assessment' : 'Back to assessment'}</button>
+    </section>
+  );
+
   return (
     <IonPage>
       <IonHeader className="ion-no-border wl-header">
@@ -503,6 +533,12 @@ const Home: React.FC = () => {
           <AuthPanel key={registerMode ? 'register' : 'signin'} registerMode={registerMode}
             busy={busy} error={error} fieldErrors={fieldErrors} onSubmit={handleAuthentication}
             onSwitch={() => { clearErrors(); setRegisterMode((current) => !current); }} />
+        )}
+
+        {member && !completedAt && !restoring && (
+          dashboardView === 'profile' ? profilePanel :
+            <button type="button" className="wl-button wl-button--outline" disabled={busy}
+              onClick={() => setDashboardView('profile')}>My profile</button>
         )}
 
         {member && editingAssessment && (
@@ -559,7 +595,7 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && !restoring && restoreFailed && (
+        {member && dashboardView !== 'profile' && !restoring && restoreFailed && (
           <section>
             <h2>Could not restore your account</h2>
             <p>Your saved assessment has not been changed. Retry loading it before continuing.</p>
@@ -567,7 +603,7 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && !restoring && !restoreFailed && !form && !completedAt && (
+        {member && dashboardView !== 'profile' && !restoring && !restoreFailed && !form && !completedAt && (
           <section>
             <h2>Assessment form unavailable</h2>
             <p>You are signed in, but the questionnaire could not be loaded.</p>
@@ -575,7 +611,7 @@ const Home: React.FC = () => {
           </section>
         )}
 
-        {member && form && reviewing && (!completedAt || editingAssessment) && (
+        {showQuestionnaire && form && reviewing && (
           <section className="assessment-panel">
             <h1 ref={heading} tabIndex={-1}>Review your answers</h1>
             <p>Open a section to check or edit your answers before saving.</p>
@@ -652,19 +688,7 @@ const Home: React.FC = () => {
                   <ArticleLibrary answers={savedAssessment?.answers ?? {}} />
                 </>
               )}
-              {dashboardView === 'profile' && (
-                <section className="wl-account-panel" aria-labelledby="profile-heading">
-                  <p className="wl-eyebrow">Your account</p>
-                  <h1 id="profile-heading">My profile</h1>
-                  <dl className="wl-profile-data">
-                    <div><dt>Name</dt><dd>{welcomeName || 'Not provided'}</dd></div>
-                    <div><dt>Email</dt><dd>{member.email}</dd></div>
-                    <div><dt>Health assessment</dt><dd>Completed</dd></div>
-                    <div><dt>Last updated</dt><dd>{new Date(savedAssessment?.updatedAt ?? completedAt).toLocaleString()}</dd></div>
-                  </dl>
-                  <button type="button" className="wl-button" disabled={busy} onClick={() => { void navigateDashboard('assessment'); }}>View my assessment</button>
-                </section>
-              )}
+              {dashboardView === 'profile' && profilePanel}
               {dashboardView === 'assessment' && savedAssessment && form && (
                 <SavedAssessmentView saved={savedAssessment} form={form} onEdit={startEditing} busy={busy} />
               )}

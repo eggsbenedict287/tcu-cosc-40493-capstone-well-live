@@ -38,7 +38,17 @@ export interface AssessmentForm {
   sections: AssessmentSection[];
 }
 
+export type IdentityChoice = { mode: 'ANONYMOUS' } | { mode: 'NAMED'; displayName: string };
+
+export interface OwnerIdentity {
+  mode: 'ANONYMOUS' | 'NAMED';
+  displayName?: string;
+  anonymousHandle: string;
+}
+
 export interface Member {
+  username?: string;
+  identity: OwnerIdentity;
   memberId: string;
   email: string;
   firstName?: string;
@@ -169,6 +179,8 @@ export function register(
   termsAccepted: boolean,
   firstName: string,
   lastName: string,
+  username: string,
+  identity: IdentityChoice,
 ): Promise<Member> {
   return request<Member>(
     '/api/auth/register',
@@ -177,6 +189,8 @@ export function register(
       body: JSON.stringify({
         email,
         password,
+        username,
+        identity,
         ageEligibilityConfirmed,
         termsAccepted,
         firstName: firstName.trim(),
@@ -187,12 +201,18 @@ export function register(
   );
 }
 
-export function login(email: string, password: string): Promise<Member> {
+export function login(identifier: string, password: string): Promise<Member> {
   return request<Member>(
     '/api/auth/login',
-    { method: 'POST', body: JSON.stringify({ email, password }) },
+    { method: 'POST', body: JSON.stringify({ identifier, password }) },
     true,
   );
+}
+
+export function saveDisplayIdentity(choice: IdentityChoice): Promise<Member> {
+  return request<Member>('/api/auth/me/display-identity', {
+    method: 'PUT', body: JSON.stringify(choice),
+  }, true, true);
 }
 
 export function logout(): Promise<void> {
