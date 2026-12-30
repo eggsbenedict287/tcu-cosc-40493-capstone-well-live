@@ -351,7 +351,7 @@ Assessment sections (**placeholder**: Sarah offered to help write the actual que
 No assessment answer is ever shown to other members, moderators, or on public profiles. The whole assessment is saved in one transaction.
 
 **Related Use Cases:** `UC-ACC-create-account`, `UC-ACC-update-assessment`, `UC-CON-browse-feed`, `UC-CON-opt-out-personalization`.
-**Assumptions:** In the MVP the feed isn't personalized yet (vision and scope §4.2), so the answers are stored for later personalization and shown back to the member.
+**Assumptions:** Saving or updating the assessment makes the saved snapshot available to the optional For you view in `UC-CON-browse-feed`.
 **Open Issues:** What are the actual questions and choices? May diagnoses and medications be collected at all, and may they drive personalization? Who can read "Other" free text, and is it reviewed? Does an assessment answer ever suggest topic groups automatically?
 
 ---
@@ -557,8 +557,12 @@ Moderators and administrators can still link any post to its account (see `UC-MO
     - 2a1. The system shows an empty-feed message. Use case ends.
 - **2b. The content store is unavailable:**
     - 2b1. The system shows an error with a retry option and no stale or partial page. Use case ends, or returns to step 2 on retry.
-- **2c. (Once personalization exists.) The personalization service is unavailable, or the member has opted out or has no assessment:**
-    - 2c1. The system falls back to general ordering without an error, and the feed still loads.
+- **2c. The member opens For you and no saved answers match:**
+    - 2c1. Show the empty result and a Browse all articles action. This also covers a member who has never saved an assessment.
+- **2d. The saved assessment could not be loaded:**
+    - 2d1. Keep All articles available. Explain the failure if the member opens For you and offer a way to retry loading the assessment.
+- **2e. The member has opted out under `UC-CON-opt-out-personalization`:**
+    - 2e1. Use the general feed.
 - **5a. No more items:**
     - 5a1. The system shows an end-of-feed indicator.
 - **1a. (Once `FEAT-subscriptions` is delivered.) The member's subscription isn't active:**
@@ -570,7 +574,7 @@ Moderators and administrators can still link any post to its account (see `UC-MO
 
 **Associated Information:**
 
-Feed ordering: MVP is newest published first (general, non-personalized feed). Later, items matching the member's interests and goals rank higher. The ordering is topic matching on what the member disclosed. It is **not** AI or medical inference.
+Feed ordering: All articles is the default general library. Published items are ordered newest published first. For you filters the same catalog by explicit Concern responses in the last successfully saved assessment, retaining each matching article once in catalog order. Other response choices, unanswered questions, demographics, and free text are excluded from matching. Changing views is a browsing action. The saved preference in `UC-CON-opt-out-personalization` is separate.
 
 Card display: title, topic, content format (article, video, podcast, diagram), short summary, source name, published date.
 
@@ -728,7 +732,7 @@ Search returns matching items. It **does not** generate summaries or answers. AI
 - **4a. Saving fails:**
     - 4a1. The previous setting stays in effect, and the system tells the member. Use case ends.
 
-**Priority:** Medium (MVP feed is not personalized yet)
+**Priority:** Medium (persistent personalization settings remain separate from browsing)
 **Frequency of Use:** Rare.
 **Business Rules:** `BR-no-mandatory-health-disclosure`
 

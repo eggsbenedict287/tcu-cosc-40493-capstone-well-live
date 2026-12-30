@@ -1,19 +1,23 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Answers } from '../api';
-import { ARTICLES, getArticleFeed, WellnessArticle } from '../data/articles';
+import { ARTICLES, matchingArticles, WellnessArticle } from '../data/articles';
 import './ArticleLibrary.css';
 
-interface Props { answers: Answers }
+interface Props { answers: Answers | null }
 
 const ArticleLibrary: React.FC<Props> = ({ answers }) => {
   const [selected, setSelected] = useState<WellnessArticle | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const lastOpenedId = useRef<string | null>(null);
   const cardButtons = useRef<Record<string, HTMLButtonElement | null>>({});
-  const feed = useMemo(() => getArticleFeed(answers), [answers]);
-  const hasMatches = feed.some((entry) => entry.related);
-  const visibleFeed = showAll ? ARTICLES.map((article) => ({ article, related: false })) : feed;
+  const allButton = useRef<HTMLButtonElement>(null);
+  const visible = showAll ? ARTICLES : answers && matchingArticles(answers);
+
+  function browseAll() {
+    setShowAll(true);
+    allButton.current?.focus();
+  }
 
   useEffect(() => {
     if (selected) {
@@ -56,22 +60,24 @@ const ArticleLibrary: React.FC<Props> = ({ answers }) => {
           <header className="wl-library__header">
             <p className="wl-eyebrow">Learn at your own pace</p>
             <h2>Explore wellness articles</h2>
-            <p>{hasMatches && !showAll
-              ? 'Topics related to your selected concerns appear first. You can explore every resource.'
-              : 'Showing general wellness resources. Explore whichever topics interest you.'}</p>
-            <div className="wl-library__controls" aria-label="Article ordering">
+            <div className="wl-library__controls" role="group" aria-label="Article views">
+              <button ref={allButton} type="button" className="wl-button wl-button--outline"
+                aria-pressed={showAll} onClick={() => setShowAll(true)}>All articles</button>
               <button type="button" className="wl-button wl-button--outline"
                 aria-pressed={!showAll} onClick={() => setShowAll(false)}>For you</button>
-              <button type="button" className="wl-button wl-button--outline"
-                aria-pressed={showAll} onClick={() => setShowAll(true)}>All articles</button>
             </div>
+            <p role="status">{showAll ? `${ARTICLES.length} wellness articles`
+              : !visible ? 'Your saved assessment could not be loaded. Related articles are unavailable.'
+              : visible.length ? 'Related to topics you selected.' : 'No related articles were found.'}</p>
+            {!showAll && !visible?.length && (
+              <button type="button" className="wl-button" onClick={browseAll}>Browse all articles</button>
+            )}
           </header>
           <div className="wl-article-grid">
-            {visibleFeed.map(({ article, related }) => (
+            {visible?.map(article => (
               <article className="wl-article-card" key={article.id}>
                 <p className="wl-topic">{article.topic}</p>
                 <h3>{article.title}</h3>
-                {related && <p className="wl-related">Related to your selected topics</p>}
                 <p className="wl-article-card__summary">{article.summary}</p>
                 <p className="wl-source">{article.sourceName}</p>
                 <button type="button" className="wl-button" aria-label={`Read overview: ${article.title}`}
