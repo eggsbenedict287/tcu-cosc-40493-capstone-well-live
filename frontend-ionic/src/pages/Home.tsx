@@ -561,6 +561,10 @@ const Home: React.FC = () => {
                 <h1 ref={heading} tabIndex={-1}>Health assessment</h1>
                 <p>{form.explanation}</p>
                 <button className="wl-button" disabled={busy} onClick={() => setPageIndex(0)}>Begin assessment</button>
+                <details className="wl-library-entry">
+                  <summary>Browse wellness articles</summary>
+                  <ArticleLibrary answers={{}} />
+                </details>
               </>
             ) : (
               <>
@@ -600,6 +604,10 @@ const Home: React.FC = () => {
             <h2>Could not restore your account</h2>
             <p>Your saved assessment has not been changed. Retry loading it before continuing.</p>
             <IonButton disabled={busy} onClick={() => { void restoreMember(member); }}>Retry restoring account</IonButton>
+            <details className="wl-library-entry">
+              <summary>Browse wellness articles</summary>
+              <ArticleLibrary answers={null} />
+            </details>
           </section>
         )}
 

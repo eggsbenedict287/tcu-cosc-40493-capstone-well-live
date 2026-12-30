@@ -38,6 +38,14 @@ The original proving slice covered assessment completion. The integrated client
 also supports viewing and updating saved answers and organizing articles from
 the saved assessment. See the questionnaire navigation below for its UI behavior.
 
+### Article library and development preview
+
+The [article catalog](../../frontend-ionic/src/data/articles.ts) retains the four previously released resources and their IDs. Release history does not establish editorial approval. The [eight draft overviews](../../frontend-ionic/src/data/draftArticles.ts) and their mappings are candidates for development review only. Fatigue remains on hold pending a decision about its fit with `BR-five-pillars`. Reviewer assignment, final pillar/topic assignments, mapping sign-off, review dates, and publication dates remain open. The current catalog uses stable list order because publication dates have not been assigned.
+
+To preview locally, start the local API, then set `$env:REACT_APP_ARTICLE_PREVIEW = 'true'` in PowerShell before running `npm.cmd start` in `frontend-ionic`. Restart the development server when changing the flag. Sign in and open Articles on the dashboard, or expand **Browse wellness articles** on the initial assessment introduction. Production builds exclude the draft module even when the flag is set.
+
+[ArticleLibrary](../../frontend-ionic/src/components/ArticleLibrary.tsx) implements the views in [`UC-CON-browse-feed`](../requirements/use-cases.md#uc-con-browse-feed-the-member-browses-the-educational-feed). A successful read with no assessment supplies empty answers. Failed restoration supplies an unavailable state and retains the existing retry action. The dashboard matches against the saved assessment. Opening a reader changes only local view state. Its outbound source link uses a fixed HTTPS URL and suppresses referrer data. Content stays local until a member chooses to visit the publisher.
+
 ### Questionnaire navigation in the integrated client
 
 The [Ionic React client](../../frontend-ionic/src/pages/Home.tsx) displays the

@@ -1,6 +1,7 @@
 import type { Answers } from '../api';
 
 export interface WellnessArticle {
+  concernIds: readonly string[];
   id: string;
   title: string;
   topic: string;
@@ -12,8 +13,9 @@ export interface WellnessArticle {
 
 // Demo catalogue. Summaries and mappings need team/client review before publication.
 // These are original resource overviews, not copies of full external articles.
-export const ARTICLES: WellnessArticle[] = [
+const existingArticles: WellnessArticle[] = [
   {
+    concernIds: ['sleep_problems'],
     id: 'healthy-sleep', title: 'Healthy Sleep', topic: 'Sleep',
     summary: 'Explore an introduction to sleep, its role in daily life, and resources about sleep habits.',
     sourceName: 'MedlinePlus · National Library of Medicine',
@@ -25,6 +27,7 @@ export const ARTICLES: WellnessArticle[] = [
     ],
   },
   {
+    concernIds: ['diet_and_nutrition'],
     id: 'nutrition', title: 'Nutrition', topic: 'Nutrition',
     summary: 'Find an overview of nutrients, food choices, and further reading about nutrition.',
     sourceName: 'MedlinePlus · National Library of Medicine',
@@ -36,6 +39,7 @@ export const ARTICLES: WellnessArticle[] = [
     ],
   },
   {
+    concernIds: ['exercise_and_activity'],
     id: 'physical-activity', title: 'Exercise and Physical Fitness', topic: 'Activity',
     summary: 'Browse an introduction to physical activity, different types of exercise, and fitness resources.',
     sourceName: 'MedlinePlus · National Library of Medicine',
@@ -47,6 +51,7 @@ export const ARTICLES: WellnessArticle[] = [
     ],
   },
   {
+    concernIds: ['worry_fear_or_anxiety'],
     id: 'understanding-stress', title: 'Stress', topic: 'Emotional wellbeing',
     summary: 'Read an introduction to stress and explore links to further educational information.',
     sourceName: 'MedlinePlus · National Library of Medicine',
@@ -59,20 +64,13 @@ export const ARTICLES: WellnessArticle[] = [
   },
 ];
 
-// Deliberately small proposed mapping using existing questionnaire IDs only.
-// Do not infer topics from demographics, symptom combinations, or free text.
-const ARTICLE_BY_CONCERN: Record<string, string> = {
-  sleep_problems: 'healthy-sleep',
-  diet_and_nutrition: 'nutrition',
-  exercise_and_activity: 'physical-activity',
-  worry_fear_or_anxiety: 'understanding-stress',
-};
+// CRA replaces NODE_ENV at build time. Keep the draft module outside the production dependency graph.
+export const ARTICLES: WellnessArticle[] =
+  process.env.NODE_ENV === 'development' && process.env.REACT_APP_ARTICLE_PREVIEW === 'true'
+    // eslint-disable-next-line @typescript-eslint/no-var-requires -- A static import also bundles the editorial drafts.
+    ? [...existingArticles, ...(require('./draftArticles') as typeof import('./draftArticles')).draftArticles]
+    : existingArticles;
 
-export function getArticleFeed(answers: Answers): { article: WellnessArticle; related: boolean }[] {
-  const relatedIds = new Set(Object.keys(ARTICLE_BY_CONCERN)
-    .filter((id) => answers[id]?.status === 'CONCERN')
-    .map((id) => ARTICLE_BY_CONCERN[id]));
-  const feed = ARTICLES.map((article) => ({ article, related: relatedIds.has(article.id) }));
-  // Preserve catalogue order within each group for predictable, repeatable results.
-  return [...feed.filter((entry) => entry.related), ...feed.filter((entry) => !entry.related)];
+export function matchingArticles(savedAnswers: Answers, catalog: readonly WellnessArticle[] = ARTICLES) {
+  return catalog.filter(article => article.concernIds.some(id => savedAnswers[id]?.status === 'CONCERN'));
 }

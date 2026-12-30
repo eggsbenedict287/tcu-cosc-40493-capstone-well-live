@@ -16,13 +16,12 @@
 .wl-article-card { display: flex; flex-direction: column; align-items: flex-start; padding: 28px; border: 1px solid #d7e5df; border-radius: 20px; background: #fff; box-shadow: 0 6px 24px #183b3508; }
 .wl-article-card h3 { margin: 10px 0; font-size: 1.4rem; }
 .wl-topic { display: inline-block; margin: 0; font-size: .8rem; font-weight: 700; border-radius: 99px; padding: 5px 12px; color: #244f43; background: #e9f4ee; }
-.wl-related { color: #355f52; font-size: .8rem; margin: 2px 0; }
 .wl-source { color: #53645f; font-size: .85rem; }
 .wl-article-card__summary { flex: 1; }
 .wl-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 12px 18px; border: 1px solid #245e4c; border-radius: 10px; background: #245e4c; color: #fff; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; white-space: normal; }
 .wl-button:hover { background: #194634; color: #fff; }
 .wl-button--outline { background: #fff; color: #245e4c; }
-.wl-button--outline[aria-pressed='true'] { background: #e9f4ee; box-shadow: inset 0 0 0 1px #245e4c; }
+.wl-button--outline[aria-pressed='true'] { color: #245e4c; background: #e9f4ee; box-shadow: inset 0 0 0 1px #245e4c; }
 .wl-button:focus-visible, .wl-reader h2:focus-visible { outline: 3px solid #337aca; outline-offset: 4px; }
 .wl-reader { max-width: 760px; margin: 24px auto; padding: 28px; background: #fff; border: 1px solid #d7e5df; border-radius: 20px; overflow-wrap: anywhere; }
 .wl-reader > .wl-topic { display: table; margin-top: 28px; }
@@ -37,3 +36,7 @@
   .wl-article-card, .wl-reader { padding: 20px; }
   .wl-library { padding: 0; }
 }
+
+.wl-library-entry { margin-top: 1rem; }
+.wl-library-entry > summary { width: fit-content; padding: 12px 4px; color: #245e4c; cursor: pointer; }
+.wl-library-entry > summary:focus-visible { outline: 3px solid #337aca; outline-offset: 3px; }

@@ -76,6 +76,13 @@ _In week 8 the spine extends past the use case: **business objective → feature
 | [`UC-ACC-create-account`](requirements/use-cases.md#uc-acc-create-account-the-visitor-creates-an-account) and [`UC-ACC-sign-in`](requirements/use-cases.md#uc-acc-sign-in-the-member-signs-in) | [Account design](design/acc.md#account-registration-and-display-identity), `AuthPanel`, `AuthController`, `MemberUserDetailsService` | `AuthPanel.test.tsx`, `Home.test.tsx`, `RestorationIntegrationTest`, `MemberIdentityMigrationTest` |
 | [`UC-ACC-set-display-identity`](requirements/use-cases.md#uc-acc-set-display-identity-the-member-chooses-how-their-identity-is-displayed), `BR-pseudonymous-option` | [Account design](design/acc.md#account-registration-and-display-identity), `ProfileIdentity`, `DisplayIdentityRequest`, `MemberFacingIdentity` | `ProfileIdentity.test.tsx`, `RestorationIntegrationTest`, `MemberIdentityMigrationTest`. Future community use remains open. |
 
+## Article library coverage
+
+| Use case | Design and implementation | Automated coverage |
+|---|---|---|
+| `UC-CON-browse-feed` under `FEAT-personalized-content` | [Catalog and preview](design/acc.md#article-library-and-development-preview), [catalog selector and matcher](../frontend-ionic/src/data/articles.ts), [library](../frontend-ionic/src/components/ArticleLibrary.tsx) | [Catalog tests](../frontend-ionic/src/data/articles.test.ts) check release isolation, stable IDs, questionnaire mappings and filtering. [Library tests](../frontend-ionic/src/components/ArticleLibrary.test.tsx) cover default, filtered, empty and unavailable views. [Dashboard tests](../frontend-ionic/src/pages/Home.test.tsx) cover restoration, failed loads and saved-answer changes. |
+| `UC-CON-read-content` | [Article reader](../frontend-ionic/src/components/ArticleLibrary.tsx), [draft overviews](../frontend-ionic/src/data/draftArticles.ts) | [Reader tests](../frontend-ionic/src/components/ArticleLibrary.test.tsx) cover attribution links, referrer policy and keyboard focus on return. Editorial review under `BR-content-review` remains pending. |
+
 ## Working this document with your agent
 
 _[Delegate: running both checks and reporting what fails; finding every `BR-`, `FEAT-`, and `UC-` identifier cited anywhere in `docs/` and listing the ones with no definition; regenerating the second table from the Business Rules fields of your use cases after you have edited them._

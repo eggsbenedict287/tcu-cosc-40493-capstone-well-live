@@ -9,8 +9,8 @@ jest.mock('../api', () => ({ ...jest.createMockFromModule<typeof import('../api'
   ApiError: jest.requireActual('../api').ApiError }));
 jest.mock('../memberHome');
 jest.mock('../components/ArticleLibrary', () => ({ __esModule: true,
-  default: ({ answers }: { answers: Record<string, { status: string }> }) =>
-    <div>Article state: {answers.sleep_problems?.status ?? 'general'}</div> }));
+  default: ({ answers }: { answers: Record<string, { status: string }> | null }) =>
+    <div>Article state: {answers === null ? 'unavailable' : answers.sleep_problems?.status ?? 'general'}</div> }));
 
 // Keep Ionic layout out of component logic tests; verify the real scrollToTop contract.
 jest.mock('@ionic/react', () => {
@@ -95,6 +95,7 @@ test('failed restoration offers retry and never displays a new questionnaire', a
     .mockResolvedValueOnce({ saved: null, form });
   render(<Home />);
   await screen.findByRole('heading', { name: 'Could not restore your account' });
+  expect(screen.getByText('Article state: unavailable')).toBeInTheDocument();
   expect(screen.queryByText('First section')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry restoring account' }));
   expect(await screen.findByRole('button', { name: 'Begin assessment' })).toBeInTheDocument();
