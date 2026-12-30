@@ -69,6 +69,13 @@ _In week 8 the spine extends past the use case: **business objective → feature
 
 ---
 
+## Account implementation coverage
+
+| Use case | Implementation | Verification |
+|---|---|---|
+| [`UC-ACC-create-account`](requirements/use-cases.md#uc-acc-create-account-the-visitor-creates-an-account) and [`UC-ACC-sign-in`](requirements/use-cases.md#uc-acc-sign-in-the-member-signs-in) | [Account design](design/acc.md#account-registration-and-display-identity), `AuthPanel`, `AuthController`, `MemberUserDetailsService` | `AuthPanel.test.tsx`, `Home.test.tsx`, `RestorationIntegrationTest`, `MemberIdentityMigrationTest` |
+| [`UC-ACC-set-display-identity`](requirements/use-cases.md#uc-acc-set-display-identity-the-member-chooses-how-their-identity-is-displayed), `BR-pseudonymous-option` | [Account design](design/acc.md#account-registration-and-display-identity), `ProfileIdentity`, `DisplayIdentityRequest`, `MemberFacingIdentity` | `ProfileIdentity.test.tsx`, `RestorationIntegrationTest`, `MemberIdentityMigrationTest`. Future community use remains open. |
+
 ## Working this document with your agent
 
 _[Delegate: running both checks and reporting what fails; finding every `BR-`, `FEAT-`, and `UC-` identifier cited anywhere in `docs/` and listing the ones with no definition; regenerating the second table from the Business Rules fields of your use cases after you have edited them._

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
@@ -42,7 +43,8 @@ public class AuthService {
                     "Password must not exceed the supported password length."));
         }
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        if (members.existsByEmailIgnoreCase(email)) {
+        String username = request.username().toLowerCase(Locale.ROOT);
+        if (members.existsByEmailIgnoreCase(email) || members.existsByUsername(username)) {
             throw accountConflict();
         }
 
@@ -50,6 +52,10 @@ public class AuthService {
         Member member = new Member(UUID.randomUUID(), email, request.firstName(), request.lastName(),
                 passwordEncoder.encode(request.password()),
                 now, now, termsVersion, now);
+        member.setUsername(username);
+        if (request.identity() != null) {
+            applyIdentity(member, request.identity());
+        }
         try {
             members.saveAndFlush(member);
         } catch (DataIntegrityViolationException exception) {
@@ -63,7 +69,29 @@ public class AuthService {
         Member member = members.findById(memberId)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED",
                         "Sign in is required."));
-        return new AuthResponse(member.getId(), member.getEmail(), member.getFirstName(), member.getLastName());
+        return AuthResponse.from(member);
+    }
+
+    @Transactional
+    public AuthResponse updateIdentity(UUID memberId, DisplayIdentityRequest request) {
+        Member member = members.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Sign in is required."));
+        applyIdentity(member, request);
+        try {
+            members.flush();
+        } catch (DataIntegrityViolationException conflict) {
+            throw DisplayIdentityRequest.unavailable();
+        }
+        return AuthResponse.from(member);
+    }
+
+    private void applyIdentity(Member member, DisplayIdentityRequest request) {
+        String name = request.validatedName();
+        String key = name == null ? null : Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        if (key != null && !key.equals(member.getDisplayNameKey()) && members.existsByDisplayNameKey(key)) {
+            throw DisplayIdentityRequest.unavailable();
+        }
+        member.setDisplayName(name, key);
     }
 
     private static ApiException accountConflict() {

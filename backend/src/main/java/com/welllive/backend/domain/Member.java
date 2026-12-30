@@ -3,6 +3,8 @@ package com.welllive.backend.domain;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
@@ -16,6 +18,24 @@ public class Member {
 
     @Column(name = "email", nullable = false, unique = true, length = 320)
     private String email;
+
+    @Column(length = 30, unique = true)
+    private String username;
+
+    @Column(name = "anonymous_handle", nullable = false, unique = true, updatable = false)
+    private UUID anonymousHandle = UUID.randomUUID();
+
+    public enum DisplayMode { ANONYMOUS, NAMED }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "display_mode", nullable = false, length = 12)
+    private DisplayMode displayMode = DisplayMode.ANONYMOUS;
+
+    @Column(name = "display_name", length = 160)
+    private String displayName;
+
+    @Column(name = "display_name_key", unique = true, length = 240)
+    private String displayNameKey;
 
     // Nullable for accounts created before names were collected.
     @Column(name = "first_name", length = 100)
@@ -61,6 +81,19 @@ public class Member {
         this.termsAcceptedAt = termsAcceptedAt;
         this.termsVersion = termsVersion;
         this.createdAt = createdAt;
+    }
+
+    public void setUsername(String username) { this.username = username; }
+    public String getUsername() { return username; }
+    public String getAnonymousHandle() { return "Anonymous " + anonymousHandle; }
+    public String getDisplayName() { return displayName; }
+    public String getDisplayNameKey() { return displayNameKey; }
+    public DisplayMode getDisplayMode() { return displayMode; }
+
+    public void setDisplayName(String name, String key) {
+        displayMode = name == null ? DisplayMode.ANONYMOUS : DisplayMode.NAMED;
+        displayName = name;
+        displayNameKey = key;
     }
 
     public UUID getId() {

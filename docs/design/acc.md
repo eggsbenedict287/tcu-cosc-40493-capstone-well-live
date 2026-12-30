@@ -5,7 +5,7 @@
 **Area:** ACC  
 **Status:** Draft for teammate review; a proving-slice implementation exists, but approval blockers remain.
 
-> **Realizes:** `UC-ACC-complete-assessment`
+> **Realizes:** `UC-ACC-complete-assessment`, `UC-ACC-create-account`, `UC-ACC-sign-in` and `UC-ACC-set-display-identity`
 >
 > **Depends on:** `BR-no-mandatory-health-disclosure`,
 > `BR-health-data-protection`, `BR-non-diagnostic`,
@@ -327,6 +327,23 @@ The selected stack and rejected alternative are recorded as
 [architecture-of-record](architectural-design.md#92-key-decisions). The
 implementation uses the repository-root `backend/` source tree, Spring
 Security sessions, AES-GCM encryption and UTC `Clock`.
+
+## Account registration and display identity
+
+Registration and sign-in mount separate forms. New members choose a private username and complete the two existing acknowledgements. The optional display choice starts at Anonymous. Profile shows the saved choice and a plain-text preview. Save persists the draft. Cancel restores the saved choice. A failed save retains the draft for correction. Members can visit Profile while completing the initial assessment and return to their in-memory answers.
+
+| Boundary | Contract |
+|---|---|
+| Registration | `POST /api/auth/register` accepts the private account fields and an optional `identity` object. Omitting it selects Anonymous. |
+| Sign-in | `POST /api/auth/login` accepts `identifier` and password. The existing `email` request field remains an alias. Both flows establish the existing session. |
+| Owner | `GET /api/auth/me` and successful account writes return the owner's account fields and saved identity. `PUT /api/auth/me/display-identity` derives the owner from the session, requires CSRF protection, and returns the saved state. |
+| Member-facing | `MemberFacingIdentity.from(member)` projects only the current presentation label. Future shared features must project current stored state at read time. The projection has no HTTP endpoint. |
+
+Flyway V3.1 adds nullable unique keys for private usernames and chosen display names, an explicit mode and an independently generated unique anonymous handle. The migration preserves member IDs and assessment ownership. V4 was present on a separate development branch at implementation time. Apply V3.1 before V4 when integrating those branches.
+
+The API enforces the [identity use case](../requirements/use-cases.md#uc-acc-set-display-identity-the-member-chooses-how-their-identity-is-displayed) and the [data dictionary](../requirements/software-requirements-specification.md#72-data-dictionary). Duplicate display names return a conflict. A database uniqueness constraint also protects concurrent writes. The server clears the name and its comparison key together on a confirmed change to Anonymous. Control characters, line breaks and recognizable email, web or telephone contact details are rejected. The member-facing presentation has no dependency on private login identifiers, personal details or assessment answers.
+
+Client decisions on the eventual community presentation, historical posts, age verification and disclaimer wording remain open.
 
 ## Open questions & risks
 

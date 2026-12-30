@@ -19,6 +19,7 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -73,10 +74,10 @@ public class AuthController {
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(request.email().trim(), request.password()));
+                    UsernamePasswordAuthenticationToken.unauthenticated(request.identifier().trim(), request.password()));
         } catch (BadCredentialsException exception) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS",
-                    "Email or password is incorrect.");
+                    "The sign-in details are incorrect.");
         }
         establishSession(authentication, servletRequest, servletResponse);
         MemberPrincipal principal = (MemberPrincipal) authentication.getPrincipal();
@@ -86,6 +87,12 @@ public class AuthController {
     @GetMapping("/me")
     public AuthResponse currentMember(@AuthenticationPrincipal MemberPrincipal principal) {
         return authService.currentMember(principal.memberId());
+    }
+
+    @PutMapping("/me/display-identity")
+    public AuthResponse updateIdentity(@AuthenticationPrincipal MemberPrincipal principal,
+                                       @RequestBody DisplayIdentityRequest request) {
+        return authService.updateIdentity(principal.memberId(), request);
     }
 
     @PostMapping("/logout")

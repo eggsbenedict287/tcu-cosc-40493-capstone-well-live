@@ -1,7 +1,11 @@
 import React, { FormEvent, useState } from 'react';
 import './AuthPanel.css';
+import IdentityFields from './IdentityFields';
+import { IdentityChoice } from '../api';
 
 export interface AuthValues {
+  username: string;
+  identity: IdentityChoice;
   firstName: string;
   lastName: string;
   email: string;
@@ -21,6 +25,8 @@ interface Props {
 
 // Home mounts a new keyed panel on each mode change. Credentials exist only in this mounted form.
 const AuthPanel: React.FC<Props> = ({ registerMode, busy, error, fieldErrors, onSwitch, onSubmit }) => {
+  const [username, setUsername] = useState('');
+  const [identity, setIdentity] = useState<IdentityChoice>({ mode: 'ANONYMOUS' });
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -31,20 +37,14 @@ const AuthPanel: React.FC<Props> = ({ registerMode, busy, error, fieldErrors, on
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    void onSubmit({ firstName, lastName, email, password, ageConfirmed, termsAccepted });
+    void onSubmit({ username, identity, firstName, lastName, email, password, ageConfirmed, termsAccepted });
   };
 
   return (
     <div className="wl-auth-shell">
       <section className={`wl-auth-card ${registerMode ? 'wl-auth-card--signup' : ''}`} aria-labelledby={`${mode}-heading`}>
-        <div className="wl-auth-brand"><div className="wl-auth-brand">
-  <img
-    src="/assets/image.png"
-    alt="Well Live dove with branch logo"
-    className="wl-auth-logo"
-  />
-
-</div>
+        <div className="wl-auth-brand">
+          <img src="/assets/image.png" alt="" className="wl-auth-logo" />
           <div><p className="wl-auth-wordmark">Well Live</p><p className="wl-auth-kicker">Wellness education</p></div>
         </div>
         <header className="wl-auth-heading">
@@ -53,11 +53,24 @@ const AuthPanel: React.FC<Props> = ({ registerMode, busy, error, fieldErrors, on
             ? 'Your space to explore wellness, one topic at a time. Start with a few details below.'
             : 'Welcome back. Continue exploring your wellness resources.'}</p>
         </header>
+        <div className="wl-auth-switch">
+          <p>{registerMode ? 'Already have an account?' : 'New to Well Live?'}</p>
+          <button type="button" disabled={busy} onClick={onSwitch}>
+            {registerMode ? 'Sign in instead' : 'Create an account'}
+          </button>
+        </div>
         <form onSubmit={submit} aria-labelledby={`${mode}-heading`}>
           {error && <div className="wl-auth-error" role="alert"><p>{error}</p>
             {Object.keys(fieldErrors).length > 0 && <ul>{Object.entries(fieldErrors).map(([field, message]) => (
               <li key={field}>{message}</li>
             ))}</ul>}
+          </div>}
+          {registerMode && <div className="wl-auth-field">
+            <label htmlFor="signup-username">Username</label>
+            <input id="signup-username" autoComplete="section-welllive-signup username" autoCapitalize="none"
+              spellCheck={false} required pattern="[A-Za-z0-9_]{3,30}" maxLength={30} aria-describedby="username-hint"
+              value={username} disabled={busy} onChange={event => setUsername(event.target.value)} />
+            <small id="username-hint">For signing in. Use 3–30 letters A–Z, digits, or underscores.</small>
           </div>}
           {registerMode && <div className="wl-auth-name-row">
             <div className="wl-auth-field">
@@ -74,10 +87,10 @@ const AuthPanel: React.FC<Props> = ({ registerMode, busy, error, fieldErrors, on
             </div>
           </div>}
           <div className="wl-auth-field">
-            <label htmlFor={`${mode}-email`}>Email</label>
-            <input id={`${mode}-email`} name={`${mode}-email`} type="email" inputMode="email"
+            <label htmlFor={`${mode}-email`}>{registerMode ? 'Email' : 'Username or email'}</label>
+            <input id={`${mode}-email`} name={`${mode}-email`} type={registerMode ? 'email' : 'text'} inputMode={registerMode ? 'email' : 'text'}
               autoComplete={`section-welllive-${mode} ${registerMode ? 'email' : 'username'}`}
-              autoCapitalize="none" spellCheck={false} required maxLength={320} placeholder="you@example.com"
+              autoCapitalize="none" spellCheck={false} required maxLength={320} placeholder={registerMode ? 'you@example.com' : undefined}
               value={email} disabled={busy} onChange={(event) => setEmail(event.target.value)} />
           </div>
           <div className="wl-auth-field">
@@ -87,6 +100,7 @@ const AuthPanel: React.FC<Props> = ({ registerMode, busy, error, fieldErrors, on
               required maxLength={72} value={password} disabled={busy}
               onChange={(event) => setPassword(event.target.value)} />
           </div>
+          {registerMode && <IdentityFields choice={identity} onChange={setIdentity} disabled={busy} fieldError={fieldErrors.displayName} />}
           {registerMode && <fieldset className="wl-auth-agreements" disabled={busy}>
             <legend>Before you join</legend>
             <label><input type="checkbox" required checked={ageConfirmed}
@@ -100,12 +114,6 @@ const AuthPanel: React.FC<Props> = ({ registerMode, busy, error, fieldErrors, on
             {busy ? (registerMode ? 'Creating account…' : 'Signing in…') : (registerMode ? 'Create account' : 'Sign in')}
           </button>
         </form>
-        <div className="wl-auth-switch">
-          <p>{registerMode ? 'Already have an account?' : 'New to Well Live?'}</p>
-          <button type="button" disabled={busy} onClick={onSwitch}>
-            {registerMode ? 'Sign in instead' : 'Create an account'}
-          </button>
-        </div>
         <p className="wl-auth-footnote">Learn about wellness, at your pace.<br />Educational content, not medical advice.</p>
       </section>
     </div>

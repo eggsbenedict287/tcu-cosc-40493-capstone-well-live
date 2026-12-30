@@ -169,7 +169,7 @@ _**Draft note (applies to every use case below).** The vision and scope takes su
 **Postconditions:**
 
 - POST-1. A member account exists with the entered email address, and it is not yet linked to any assessment.
-- POST-2. The account's community display identity is set to its default (see `UC-ACC-set-display-identity`).
+- POST-2. The account's community display identity defaults to anonymous unless the member explicitly chooses a display name (see `UC-ACC-set-display-identity`).
 - POST-3. The member is signed in.
 
 **Main Success Scenario:**
@@ -178,7 +178,7 @@ _**Draft note (applies to every use case below).** The vision and scope takes su
 2. The system displays the account fields listed in the Associated Information, the age-eligibility statement, and the statement that Well Live provides education and peer support, not medical advice.
 3. The visitor enters the account fields, confirms the age-eligibility statement, accepts the terms, and submits.
 4. The system validates the fields against the rules in the Associated Information.
-5. The system confirms that no account already exists for the email address.
+5. The system checks the private username and email address for uniqueness.
 6. The system creates the account and signs the member in.
 7. The system offers the member the choice to start `UC-ACC-complete-assessment` now or skip it.
 8. The member chooses to skip it, and the system displays the educational feed (`UC-CON-browse-feed`).
@@ -214,6 +214,9 @@ _**Draft note (applies to every use case below).** The vision and scope takes su
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
 | email address | String | Required; valid email format; unique across accounts | Visible only to the member and administrators; never shown in the community | Member |
+| username | String | Required for new accounts. See the [data dictionary](software-requirements-specification.md#72-data-dictionary) | Private sign-in identifier | Member |
+| first and last name | String | Required for new accounts | Private account information | Member |
+| display identity | Choice | Optional during registration. See [Choose how my identity is displayed](#uc-acc-set-display-identity-the-member-chooses-how-their-identity-is-displayed) | Separate from both acknowledgements | Profile |
 | password | String | Required; strength policy to be decided by the team in the SRS, not invented here | Stored only as a salted hash; never displayed or logged | — |
 | age-eligibility confirmation | Boolean | Required; must be true | Recorded with a timestamp | Member |
 | terms and disclaimer acceptance | Boolean | Required; must be true | Recorded with the accepted version and a timestamp | Educational Content |
@@ -221,7 +224,7 @@ _**Draft note (applies to every use case below).** The vision and scope takes su
 Account creation is all-or-nothing: if any step after validation fails, no account record is kept.
 
 **Related Use Cases:** `UC-ACC-sign-in`, `UC-ACC-complete-assessment`, `UC-CON-browse-feed`, `UC-SUB-manage-subscription`.
-**Assumptions:** Accounts use email and password. Age is self-attested (the client said 18+ but gave no verification method).
+**Assumptions:** Members can sign in with their private username or email and password. Age is self-attested (the client said 18+ but gave no verification method).
 **Open Issues:** How is age eligibility verified: self-attestation, date of birth, or something stronger? Is email verification required before first use? Is social sign-in (Google/Apple) expected? What is the wording of the education-not-advice disclaimer, and who approves it?
 
 ---
@@ -247,7 +250,7 @@ Account creation is all-or-nothing: if any step after validation fails, no accou
 **Main Success Scenario:**
 
 1. The member indicates to sign in.
-2. The system asks for an email address and password.
+2. The system asks for a username or email address and a password.
 3. The member enters them and submits.
 4. The system verifies the credentials against an existing, non-deleted account.
 5. The system starts an authenticated session and displays the educational feed (`UC-CON-browse-feed`).
@@ -256,7 +259,7 @@ Account creation is all-or-nothing: if any step after validation fails, no accou
 **Extensions:**
 
 - **4a. The credentials don't match an account:**
-    - 4a1. The system displays a generic "email or password is incorrect" message that doesn't say which one was wrong.
+    - 4a1. The system displays a generic sign-in error that doesn't say which one was wrong.
     - 4a2. Returns to step 2.
 - **4b. Repeated failed attempts:**
     - 4b1. The system applies the lockout or throttling policy defined in the SRS. Use case ends.
@@ -274,7 +277,7 @@ Account creation is all-or-nothing: if any step after validation fails, no accou
 **Associated Information:** Session lifetime, lockout thresholds, and password reset are team decisions for the SRS. They aren't client policies. Sign-in never shows assessment data before authentication succeeds.
 
 **Related Use Cases:** `UC-ACC-create-account`, `UC-ACC-delete-account`, `UC-CON-browse-feed`.
-**Assumptions:** Email and password are the only sign-in method in the MVP.
+**Assumptions:** Existing accounts can continue using email and password without choosing a username.
 **Open Issues:** Is password reset in the MVP? Should the member be signed out after a period of inactivity, given that health data is involved?
 
 ---
@@ -422,23 +425,23 @@ No assessment answer is ever shown to other members, moderators, or on public pr
 
 **Postconditions:**
 
-- POST-1. The member's display mode (anonymous or named) and display name are saved and apply to everything the member has posted and will post.
+- POST-1. The member's display mode (anonymous or named) and display name are saved and determine the current member-facing identity. Application to past posts remains an open issue.
 
 **Main Success Scenario:**
 
 1. The member indicates to change their display identity.
-2. The system shows the current mode, the current display name, and a preview of how posts and comments appear to other members.
+2. The system shows the current mode, the current display name, and a preview of the identity other members would see.
 3. The member selects "named" and enters a display name.
 4. The system validates the display name.
-5. The system saves the change and shows the updated preview.
+5. The member selects Save. The system saves the choice and shows the updated preview.
 6. Use case ends.
 
 **Extensions:**
 
 - **3a. The member selects "anonymous":**
-    - 3a1. The system shows the system-generated anonymous handle. Continues at step 5.
+    - 3a1. The system previews the assigned anonymous handle. Saving clears the previous display name.
 - **4a. The display name is invalid, already in use, or contains contact details or the member's email:**
-    - 4a1. The system explains why. Returns to step 3.
+    - 4a1. The system explains why and retains the draft for correction. Returns to step 3.
 - **3b. The member cancels:**
     - 3b1. Nothing changes. Use case ends.
 
@@ -451,13 +454,13 @@ No assessment answer is ever shown to other members, moderators, or on public pr
 | Property name | Data type | Validation rule | Security or access concerns | Glossary reference |
 |---|---|---|---|---|
 | display mode | Enum {anonymous, named} | Required; default anonymous | Set only by the member | Profile |
-| display name | String | Required when mode is named; uniqueness and length TBD | Visible to all members | Profile |
+| display name | String | Required and unique when named. See the [data dictionary](software-requirements-specification.md#72-data-dictionary) | Visible to all members | Profile |
 | anonymous handle | String | System-generated; unique; not derived from the email or real name | Visible to all members | Profile |
 
 Moderators and administrators can still link any post to its account (see `UC-MOD-review-report`).
 
 **Related Use Cases:** `UC-COM-create-post`, `UC-COM-comment-on-post`, `UC-MOD-review-report`.
-**Assumptions:** Changing the mode applies retroactively to past posts. The alternative is changing it per post.
+**Assumptions:** Future shared features will need a decision on historical and per-post identity.
 **Open Issues:** Does "anonymous by default" mean a visible pseudonym, complete anonymity, or a per-post anonymous option? Does switching modes apply to past posts?
 
 ---

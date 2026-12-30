@@ -177,7 +177,7 @@ class AssessmentUpdateIntegrationTest {
     private MockHttpSession register(String email) throws Exception {
         var result = mvc.perform(csrf(post("/api/auth/register"), null).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of("email", email, "password", "correct-horse-battery-staple",
-                        "firstName", "Test", "lastName", "Member", "ageEligibilityConfirmed", true,
+                        "username", email.split("@")[0], "firstName", "Test", "lastName", "Member", "ageEligibilityConfirmed", true,
                         "termsAccepted", true)))).andExpect(status().isCreated()).andReturn();
         return (MockHttpSession) result.getRequest().getSession(false);
     }

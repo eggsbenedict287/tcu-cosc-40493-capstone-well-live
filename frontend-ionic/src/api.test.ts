@@ -42,7 +42,7 @@ test('signs in using the backend CSRF cookie and header contract', async () => {
   );
   const loginRequest = (global.fetch as jest.Mock).mock.calls[1][1] as RequestInit;
   expect(new Headers(loginRequest.headers).get('X-XSRF-TOKEN')).toBe('test-csrf-token');
-  expect(loginRequest.body).toBe(JSON.stringify({ email: 'member@example.test', password: 'secret' }));
+  expect(loginRequest.body).toBe(JSON.stringify({ identifier: 'member@example.test', password: 'secret' }));
 });
 
 test('signs out successfully when the backend returns an empty response', async () => {
@@ -85,10 +85,10 @@ test('registration sends first and last name trimmed with the existing agreement
   (global.fetch as jest.Mock)
     .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ headerName: 'X-XSRF-TOKEN' }) })
     .mockResolvedValueOnce({ ok: true, status: 201, text: async () => JSON.stringify({ memberId: 'new-member' }) });
-  await register('new@example.test', 'secret', true, true, ' Elijah ', ' Johnston ');
+  await register('new@example.test', 'secret', true, true, ' Elijah ', ' Johnston ', 'new_member', { mode: 'ANONYMOUS' });
   const request = (global.fetch as jest.Mock).mock.calls[1][1] as RequestInit;
   expect(JSON.parse(request.body as string)).toEqual({ email: 'new@example.test', password: 'secret',
-    ageEligibilityConfirmed: true, termsAccepted: true, firstName: 'Elijah', lastName: 'Johnston' });
+    ageEligibilityConfirmed: true, termsAccepted: true, firstName: 'Elijah', lastName: 'Johnston', username: 'new_member', identity: { mode: 'ANONYMOUS' } });
 });
 
 test('assessment edits use PUT with CSRF, revision and retry identifier but no member ID', async () => {

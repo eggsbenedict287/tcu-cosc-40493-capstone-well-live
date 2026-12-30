@@ -17,7 +17,8 @@ public class MemberUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String username) {
-        Member member = members.findByEmailIgnoreCase(username)
+        Member member = (username.contains("@") ? members.findByEmailIgnoreCase(username)
+                : members.findByUsername(username.toLowerCase(java.util.Locale.ROOT)))
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
         return new MemberPrincipal(member.getId(), member.getEmail(), member.getPasswordHash());
     }

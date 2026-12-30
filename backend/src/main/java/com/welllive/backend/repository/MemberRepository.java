@@ -13,6 +13,12 @@ import java.util.UUID;
 public interface MemberRepository extends JpaRepository<Member, UUID> {
     Optional<Member> findByEmailIgnoreCase(String email);
 
+    Optional<Member> findByUsername(String username);
+
+    boolean existsByUsername(String username);
+
+    boolean existsByDisplayNameKey(String key);
+
     boolean existsByEmailIgnoreCase(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

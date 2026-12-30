@@ -10,7 +10,7 @@ function Screens() {
 
 test('typed sign-in credentials never carry over to registration or back', () => {
   render(<Screens />);
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'signin@example.test' } });
+  fireEvent.change(screen.getByLabelText('Username or email'), { target: { value: 'signin@example.test' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'signin-secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create an account' }));
   expect(screen.getByLabelText('Email')).toHaveValue('');
@@ -18,7 +18,7 @@ test('typed sign-in credentials never carry over to registration or back', () =>
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'signup@example.test' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'signup-secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in instead' }));
-  expect(screen.getByLabelText('Email')).toHaveValue('');
+  expect(screen.getByLabelText('Username or email')).toHaveValue('');
   expect(screen.getByLabelText('Password')).toHaveValue('');
 });
 
@@ -40,11 +40,12 @@ test('registration submits the current fields and existing agreements', () => {
   render(<AuthPanel registerMode onSwitch={jest.fn()} onSubmit={submit} busy={false} error="" fieldErrors={{}} />);
   fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Elijah' } });
   fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Johnston' } });
+  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'well_member' } });
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'member@example.test' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct-horse' } });
   screen.getAllByRole('checkbox').forEach((checkbox) => fireEvent.click(checkbox));
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
-  expect(submit).toHaveBeenCalledWith({ firstName: 'Elijah', lastName: 'Johnston', email: 'member@example.test',
+  expect(submit).toHaveBeenCalledWith({ username: 'well_member', identity: { mode: 'ANONYMOUS' }, firstName: 'Elijah', lastName: 'Johnston', email: 'member@example.test',
     password: 'correct-horse', ageConfirmed: true, termsAccepted: true });
 });
 
@@ -58,5 +59,5 @@ test('API errors are shown within the form and retain the current fields for cor
   render(<AuthPanel registerMode={false} onSwitch={jest.fn()} onSubmit={jest.fn()} busy={false}
     error="Email or password is incorrect." fieldErrors={{}} />);
   expect(screen.getByRole('alert')).toHaveTextContent('Email or password is incorrect.');
-  expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'section-welllive-signin username');
+  expect(screen.getByLabelText('Username or email')).toHaveAttribute('autocomplete', 'section-welllive-signin username');
 });
